@@ -3,7 +3,7 @@ mod app;
 mod core;
 mod pages;
 
-fn main() {
+fn main() -> std::process::ExitCode {
     let paths = core::services::paths::AppPaths::discover();
     let _log_guard = match core::services::logging::init(paths.as_ref().ok().map(|p| p.logs.as_path())) {
         Ok(guard) => guard,
@@ -12,5 +12,26 @@ fn main() {
     if let Ok(paths) = &paths {
         if let Err(error) = paths.create() { tracing::warn!("{error:#}"); }
     }
-    app::run();
+    if let Err(error) = run() { tracing::error!(%error, "Application failed"); eprintln!("{error:#}"); return std::process::ExitCode::FAILURE; }
+    std::process::ExitCode::SUCCESS
+}
+
+fn run() -> anyhow::Result<()> {
+    let arguments: Vec<_> = std::env::args_os().skip(1).collect();
+    match arguments.first().and_then(|s| s.to_str()) {
+        Some("--help" | "-h") => println!("DuxViewer - local read-only document viewer\n\nUsage: duxviewer [FILE]\n       duxviewer --inspect FILE\n       duxviewer --log-dir\n       duxviewer --version\n\nFormats: PDF, DOC, DOCX, XLS, XLSX, CSV\nRUST_LOG overrides log verbosity. Terminal and rotating file logging are enabled by default."),
+        Some("--version" | "-V") => println!("duxviewer {}", env!("CARGO_PKG_VERSION")),
+        Some("--log-dir") => println!("{}", core::services::paths::AppPaths::discover()?.logs.display()),
+        Some("--inspect") => {
+            anyhow::ensure!(arguments.len() == 2, "Usage: duxviewer --inspect FILE");
+            let started = std::time::Instant::now();
+            let document = core::document::opened::OpenedDocument::open(std::path::Path::new(&arguments[1]), None)?;
+            let pages = document.pages(); let sheets = document.sheets();
+            let rendered = if pages.is_empty() { None } else { let image = document.render(0, 720)?; Some((image.width, image.height)) };
+            println!("{}", serde_json::to_string_pretty(&serde_json::json!({ "format": format!("{:?}", document.format), "pages": pages.len(), "sheets": sheets.iter().map(|s| serde_json::json!({"name": s.name, "rows": s.rows, "columns": s.columns})).collect::<Vec<_>>(), "first_page_pixels": rendered, "elapsed_ms": started.elapsed().as_millis() }))?);
+        }
+        Some(flag) if flag.starts_with('-') => anyhow::bail!("Unknown option. Run duxviewer --help for usage."),
+        _ => { anyhow::ensure!(arguments.len() <= 1, "Open one document at a time. Run duxviewer --help for usage."); app::run(arguments.first().map(std::path::PathBuf::from)); }
+    }
+    Ok(())
 }

@@ -510,7 +510,7 @@ fn this_file_count(files: &[PathBuf]) -> usize {
     files.len()
 }
 
-pub fn run() {
+pub fn run(initial_path: Option<PathBuf>) {
     let paths = match AppPaths::discover() {
         Ok(paths) => paths,
         Err(error) => {
@@ -573,8 +573,8 @@ pub fn run() {
                 move |window, cx| {
                     let viewer = cx.new(|cx| {
                         let mut viewer = Viewer::new(paths, window, cx);
-                        if let Some(path) = std::env::args_os().nth(1) {
-                            viewer.open_path(path.into(), cx);
+                        if let Some(path) = initial_path {
+                            viewer.open_path(path, cx);
                         }
                         viewer
                     });
