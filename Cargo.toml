@@ -19,6 +19,7 @@ docboss-render = { git = "https://github.com/4thel00z/docboss", rev = "2bf47d5a9
 directories = "6"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
 natord = "1"
+open = "5"
 pdfium-render = "=0.9.6"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

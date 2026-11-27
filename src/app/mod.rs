@@ -411,10 +411,18 @@ impl Render for Viewer {
             }))
             .child(
                 div()
+                    .flex().items_center().gap_2()
                     .p_3()
                     .border_t_1()
                     .border_color(rgb(0xd8d4c9))
-                    .child(self.status.clone()),
+                    .child(div().id("status-message").flex_1().min_w_0().max_h(px(100.)).overflow_y_scroll().child(self.status.clone()))
+                    .child(Button::new("open-logs").label("Logs folder").on_click(cx.listener(|this, _, _, cx| {
+                        let path = this.paths.logs.clone();
+                        let worker = cx.background_executor().spawn(async move { std::fs::create_dir_all(&path)?; open::that(path) });
+                        cx.spawn(async move |this, cx| { if let Err(error) = worker.await { let _ = this.update(cx, |this, cx| { this.status = format!("Cannot open logs folder: {error}. Use Copy log path instead."); cx.notify(); }); } }).detach();
+                    })))
+                    .child(Button::new("copy-log-path").label("Copy log path").on_click(cx.listener(|this, _, _, cx| { cx.write_to_clipboard(ClipboardItem::new_string(this.paths.logs.to_string_lossy().into_owned())); this.status = "Log directory path copied".into(); cx.notify(); })))
+                    .child(Button::new("copy-file-path").label("Copy file path").disabled(self.current.is_none()).on_click(cx.listener(|this, _, _, cx| { if let Some(path) = &this.current { cx.write_to_clipboard(ClipboardItem::new_string(path.to_string_lossy().into_owned())); this.status = "Document path copied".into(); cx.notify(); } }))),
             )
     }
 }

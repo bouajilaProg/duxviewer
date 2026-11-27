@@ -5,7 +5,7 @@ use tracing_appender::{non_blocking::WorkerGuard, rolling::{Builder, Rotation}};
 use std::path::Path;
 
 pub fn init(directory: Option<&Path>) -> Result<Option<WorkerGuard>> {
-    let file = directory.and_then(|directory| match Builder::new()
+    let file = directory.and_then(|directory| { if let Err(error) = std::fs::create_dir_all(directory) { eprintln!("File logging unavailable: {error}; continuing with terminal logs"); return None; } match Builder::new()
         .rotation(Rotation::DAILY)
         .filename_prefix("duxviewer")
         .filename_suffix("jsonl")
@@ -13,13 +13,13 @@ pub fn init(directory: Option<&Path>) -> Result<Option<WorkerGuard>> {
         .build(directory) {
         Ok(writer) => Some(tracing_appender::non_blocking(writer)),
         Err(error) => { eprintln!("File logging unavailable: {error}; continuing with terminal logs"); None }
-    });
+    }});
     let (file_writer, guard) = match file {
         Some((writer, guard)) => (Some(writer), Some(guard)),
         None => (None, None),
     };
     tracing_subscriber::registry()
-        .with(EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info")))
+        .with(EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("warn,duxviewer=info")))
         .with(tracing_subscriber::fmt::layer().with_writer(std::io::stderr))
         .with(file_writer.map(|writer| tracing_subscriber::fmt::layer().json().with_writer(writer)))
         .try_init()

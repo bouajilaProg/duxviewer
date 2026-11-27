@@ -1748,6 +1748,7 @@ dependencies = [
  "gpui-component",
  "image",
  "natord",
+ "open",
  "pdfium-render",
  "serde",
  "serde_json",
