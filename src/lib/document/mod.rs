@@ -1,5 +1,6 @@
 use anyhow::{Context, Result, bail, ensure};
 use std::{io::Read, path::Path};
+pub mod opened;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Format { Pdf, Word, Excel, Csv }

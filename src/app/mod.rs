@@ -2,6 +2,8 @@ use gpui::{prelude::*, *};
 use gpui_component::{Root, Theme, ThemeMode};
 use crate::core::services::{paths::AppPaths, history::History};
 use std::{borrow::Cow, path::PathBuf};
+use crate::core::document::opened::OpenedDocument;
+use std::sync::{Arc, Mutex};
 
 struct Assets;
 impl AssetSource for Assets {
@@ -14,9 +16,10 @@ pub struct Viewer {
     pub paths: AppPaths,
     pub current: Option<PathBuf>,
     pub status: String,
+    pub document: Option<Arc<Mutex<OpenedDocument>>>,
 }
 impl Viewer {
-    fn new(paths: AppPaths) -> Self { Self { history: History::load(&paths.state), paths, current: None, status: "Read only · files stay on this computer".into() } }
+    fn new(paths: AppPaths) -> Self { Self { history: History::load(&paths.state), paths, current: None, document: None, status: "Read only · files stay on this computer".into() } }
     pub fn open_dialog(&mut self, cx: &mut Context<Self>) {
         let task = cx.prompt_for_paths(PathPromptOptions { files: true, directories: false, multiple: false, prompt: Some("Open document".into()) });
         cx.spawn(async move |this, cx| {
@@ -28,7 +31,16 @@ impl Viewer {
         }).detach();
     }
     pub fn open_path(&mut self, path: PathBuf, cx: &mut Context<Self>) {
-        self.status = format!("Selected {}", path.display()); self.current = Some(path); cx.notify();
+        let result = path.canonicalize().map_err(anyhow::Error::from).and_then(|path| Ok((OpenedDocument::open(&path, None)?, path)));
+        match result {
+            Ok((document, path)) => {
+                self.status = format!("Opened {}", path.display());
+                if let Err(error) = self.history.touch(&path) { tracing::warn!(%error, "History could not be saved"); }
+                self.current = Some(path); self.document = Some(Arc::new(Mutex::new(document)));
+            }
+            Err(error) => { self.status = format!("{error:#}"); tracing::warn!(%error, "Cannot open document"); }
+        }
+        cx.notify();
     }
 }
 impl Render for Viewer {
@@ -57,7 +69,11 @@ pub fn run() {
             window_bounds: Some(WindowBounds::Windowed(bounds)),
             titlebar: Some(TitlebarOptions { title: Some("DuxViewer".into()), ..Default::default() }), ..Default::default()
         }, move |window, cx| {
-            let viewer = cx.new(|_| Viewer::new(paths));
+            let viewer = cx.new(|cx| {
+                let mut viewer = Viewer::new(paths);
+                if let Some(path) = std::env::args_os().nth(1) { viewer.open_path(path.into(), cx); }
+                viewer
+            });
             cx.new(|cx| Root::new(viewer, window, cx))
         }) { tracing::error!(%error, "Cannot open application window"); cx.quit(); }
         if let Ok(milliseconds) = std::env::var("DUXVIEWER_SMOKE_MS").unwrap_or_default().parse::<u64>() {

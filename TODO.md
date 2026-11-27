@@ -15,7 +15,6 @@ Each card is one reviewable change with its own commit. Move a card to In progre
 
 ### GPUI pages and file workflow
 
-- [ ] **24 · Open files from picker and CLI.** Both paths use the same loading flow; canceling the picker preserves the current document.
 - [ ] **25 · Support file drops.** A supported dropped file opens; unsupported drops show a useful error.
 - [ ] **26 · Load documents off the UI thread.** Show loading state; a slow earlier request cannot replace a newer file; verify rapid switching.
 - [ ] **27 · Wire previous/next file controls.** Buttons and shortcuts follow folder order, show boundary states and refresh folder contents.
@@ -84,8 +83,11 @@ None.
 
 
 
+
+
 ## Done
 
+- [x] **24 · Open files from picker and CLI.** Both paths use the same loading flow; canceling the picker preserves the current document.
 - [x] **23 · Build the welcome page.** Open-file action and real recent entries; first launch explains how to open a document; no fabricated content.
 - [x] **05 · Open a GPUI window.** App starts and closes on Linux; record graphics/build requirements.
 - [x] **22 · Bound the page cache.** Evict by byte budget; keys include source identity, page and scale; test eviction and invalidation.
