@@ -8,6 +8,21 @@ impl Viewer {
         let Some(size) = self.pages.get(self.page).cloned() else {
             return div().p_8().child("No pages to display.").into_any_element();
         };
+        // Capture before the page list consumes the wheel as a normal scroll.
+        let viewer = cx.entity().downgrade();
+        window.on_mouse_event(move |event: &ScrollWheelEvent, phase, _, cx| {
+            if phase != DispatchPhase::Capture || !event.modifiers.control {
+                return;
+            }
+            let delta = f32::from(event.delta.pixel_delta(px(48.)).y);
+            if delta == 0. || !delta.is_finite() {
+                return;
+            }
+            let _ = viewer.update(cx, |this, cx| {
+                this.zoom_by((delta * 0.003).clamp(-0.25, 0.25).exp(), cx);
+            });
+            cx.stop_propagation();
+        });
         let content_width = f32::from(window.viewport_size().width).max(160.);
         let available_width = (content_width - 48.).max(112.);
         let viewport_height = f32::from(self.page_list.viewport_bounds().size.height);

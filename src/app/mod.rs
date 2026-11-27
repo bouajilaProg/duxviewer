@@ -883,7 +883,9 @@ pub fn run(initial_path: Option<PathBuf>) {
             cx.bind_keys([
                 KeyBinding::new("pageup", PreviousPage, Some("DuxViewer")),
                 KeyBinding::new("pagedown", NextPage, Some("DuxViewer")),
-                KeyBinding::new("ctrl-=", ZoomIn, Some("DuxViewer")),
+                KeyBinding::new("ctrl-+", ZoomIn, Some("DuxViewer")),
+                KeyBinding::new("ctrl-shift-=", ZoomIn, Some("DuxViewer")),
+                KeyBinding::new("ctrl-shift-+", ZoomIn, Some("DuxViewer")),
                 KeyBinding::new("ctrl--", ZoomOut, Some("DuxViewer")),
             ]);
             cx.bind_keys([
