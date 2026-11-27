@@ -10,6 +10,7 @@ repository = "https://github.com/bouajilaProg/duxviewer"
 [dependencies]
 anyhow = "1"
 gpui = "=0.2.2"
+gpui-component = "=0.5.1"
 calamine = { version = "=0.38.0", features = ["chrono"] }
 csv = "1.4"
 docboss-core = { git = "https://github.com/4thel00z/docboss", rev = "2bf47d5a96286e412424f4b2eb7d2eff41855418" }

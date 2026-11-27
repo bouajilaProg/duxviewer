@@ -1,1 +1,1 @@
-//! GPUI pages for local document viewing.
+pub mod welcome;

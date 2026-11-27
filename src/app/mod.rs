@@ -1,23 +1,65 @@
 use gpui::{prelude::*, *};
+use gpui_component::{Root, Theme, ThemeMode};
+use crate::core::services::{paths::AppPaths, history::History};
+use std::{borrow::Cow, path::PathBuf};
 
-pub struct Viewer;
+struct Assets;
+impl AssetSource for Assets {
+    fn load(&self, path: &str) -> anyhow::Result<Option<Cow<'static, [u8]>>> { Ok(match path { "duck.svg" => Some(Cow::Borrowed(include_bytes!("../../assets/duck.svg"))), _ => None }) }
+    fn list(&self, _: &str) -> anyhow::Result<Vec<SharedString>> { Ok(vec!["duck.svg".into()]) }
+}
+
+pub struct Viewer {
+    pub history: History,
+    pub paths: AppPaths,
+    pub current: Option<PathBuf>,
+    pub status: String,
+}
+impl Viewer {
+    fn new(paths: AppPaths) -> Self { Self { history: History::load(&paths.state), paths, current: None, status: "Read only · files stay on this computer".into() } }
+    pub fn open_dialog(&mut self, cx: &mut Context<Self>) {
+        let task = cx.prompt_for_paths(PathPromptOptions { files: true, directories: false, multiple: false, prompt: Some("Open document".into()) });
+        cx.spawn(async move |this, cx| {
+            match task.await {
+                Ok(Ok(Some(paths))) => { if let Some(path) = paths.into_iter().next() { let _ = this.update(cx, |this, cx| this.open_path(path, cx)); } }
+                Ok(Err(error)) => { let _ = this.update(cx, |this, cx| { this.status = format!("Cannot open file picker: {error}"); cx.notify(); }); }
+                _ => {}
+            }
+        }).detach();
+    }
+    pub fn open_path(&mut self, path: PathBuf, cx: &mut Context<Self>) {
+        self.status = format!("Selected {}", path.display()); self.current = Some(path); cx.notify();
+    }
+}
 impl Render for Viewer {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         div().size_full().bg(rgb(0xf5f3ed)).text_color(rgb(0x24231f))
-            .flex().flex_col().p_8().gap_4()
-            .child(div().text_3xl().child("DuxViewer"))
-            .child("Local documents. Read only.")
+            .text_size(px(14.)).flex().flex_col()
+            .child(div().flex_1().min_h_0().child(self.welcome(cx)))
+            .child(div().p_3().border_t_1().border_color(rgb(0xd8d4c9)).child(self.status.clone()))
     }
 }
 
 pub fn run() {
-    Application::new().run(|cx: &mut App| {
+    let paths = match AppPaths::discover() { Ok(paths) => paths, Err(error) => { tracing::error!(%error, "Application directories unavailable"); return; } };
+    Application::new().with_assets(Assets).run(move |cx: &mut App| {
+        gpui_component::init(cx);
+        Theme::change(ThemeMode::Light, None, cx);
+        let theme = Theme::global_mut(cx);
+        theme.colors.primary = rgb(0xf4c542).into();
+        theme.colors.primary_foreground = rgb(0x24231f).into();
+        theme.colors.primary_hover = rgb(0xe5b42e).into();
+        theme.colors.primary_active = rgb(0xd9a51e).into();
+        theme.colors.ring = rgb(0x55491f).into();
         cx.on_window_closed(|cx| { if cx.windows().is_empty() { cx.quit(); } }).detach();
         let bounds = Bounds::centered(None, size(px(1100.), px(800.)), cx);
         if let Err(error) = cx.open_window(WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(bounds)),
             titlebar: Some(TitlebarOptions { title: Some("DuxViewer".into()), ..Default::default() }), ..Default::default()
-        }, |_, cx| cx.new(|_| Viewer)) { tracing::error!(%error, "Cannot open application window"); cx.quit(); }
+        }, move |window, cx| {
+            let viewer = cx.new(|_| Viewer::new(paths));
+            cx.new(|cx| Root::new(viewer, window, cx))
+        }) { tracing::error!(%error, "Cannot open application window"); cx.quit(); }
         if let Ok(milliseconds) = std::env::var("DUXVIEWER_SMOKE_MS").unwrap_or_default().parse::<u64>() {
             cx.spawn(async move |cx| {
                 cx.background_executor().timer(std::time::Duration::from_millis(milliseconds)).await;
