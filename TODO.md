@@ -15,7 +15,6 @@ Each card is one reviewable change with its own commit. Move a card to In progre
 
 ### GPUI pages and file workflow
 
-- [ ] **29 · Add page navigation and zoom.** First/last boundaries work; zoom, fit-width and fit-page respect window resizing.
 - [ ] **30 · Virtualize document scrolling.** Render visible pages plus a small buffer; prioritize viewport requests; release obsolete image resources.
 - [ ] **31 · Build the spreadsheet grid.** Row/column headers align; vertical and horizontal viewport rendering handles large dimensions.
 - [ ] **32 · Wire sheet switching.** Active tab matches displayed cells; empty sheets have an explicit state; parsing stays off the UI thread.
@@ -89,8 +88,11 @@ None.
 
 
 
+
+
 ## Done
 
+- [x] **29 · Add page navigation and zoom.** First/last boundaries work; zoom, fit-width and fit-page respect window resizing.
 - [x] **28 · Show a rendered document page.** PDF and Word share the reading surface; preserve aspect ratio; show retryable render failures.
 - [x] **27 · Wire previous/next file controls.** Buttons and shortcuts follow folder order, show boundary states and refresh folder contents.
 - [x] **26 · Load documents off the UI thread.** Show loading state; a slow earlier request cannot replace a newer file; verify rapid switching.

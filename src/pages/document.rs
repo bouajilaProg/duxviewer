@@ -4,16 +4,20 @@ use std::sync::Arc;
 use crate::app::Viewer;
 
 impl Viewer {
-    pub fn document_page(&mut self, cx: &mut Context<Self>) -> AnyElement {
+    pub fn document_page(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let index = self.page;
         let Some(size) = self.pages.get(index).cloned() else { return div().p_8().child("No pages to display.").into_any_element(); };
-        let width = (720. * self.zoom) as u32;
+        let available_width = (f32::from(window.viewport_size().width) - 64.).max(160.);
+        let available_height = (f32::from(window.viewport_size().height) - 230.).max(160.);
+        let display_width = match self.fit { 1 => available_width, 2 => available_width.min(available_height * size.width / size.height), _ => 720. * self.zoom };
+        self.zoom = display_width / 720.;
+        let width = (display_width * window.scale_factor()).clamp(64., 4096.) as u32;
         self.request_page(index, width, cx);
         let mut body = div().id("document-page").size_full().overflow_scroll().p_6().flex().justify_center();
         if let Some(error) = &self.render_error {
             body = body.child(div().flex().flex_col().gap_3().child(error.clone()).child(Button::new("retry-render").label("Retry page").on_click(cx.listener(|this, _, _, cx| { this.image_key = None; this.render_error = None; cx.notify(); }))));
         } else if let Some(image) = &self.page_image {
-            body = body.child(img(image.clone()).w(px(width as f32)).h(px(width as f32 * size.height / size.width)).flex_none().bg(rgb(0xffffff)));
+            body = body.child(img(image.clone()).w(px(display_width)).h(px(display_width * size.height / size.width)).flex_none().bg(rgb(0xffffff)));
         } else { body = body.child("Rendering page…"); }
         body.into_any_element()
     }

@@ -7,9 +7,10 @@ use std::{borrow::Cow, path::PathBuf};
 use crate::core::document::opened::OpenedDocument;
 use crate::core::document::{PageSize, Sheet, Format};
 use std::sync::{Arc, Mutex};
+use gpui_component::input::{Input, InputState};
 
 struct Assets;
-actions!(duxviewer, [Open, PreviousFile, NextFile, Home]);
+actions!(duxviewer, [Open, PreviousFile, NextFile, Home, PreviousPage, NextPage, ZoomIn, ZoomOut]);
 impl AssetSource for Assets {
     fn load(&self, path: &str) -> anyhow::Result<Option<Cow<'static, [u8]>>> { Ok(match path { "duck.svg" => Some(Cow::Borrowed(include_bytes!("../../assets/duck.svg"))), _ => None }) }
     fn list(&self, _: &str) -> anyhow::Result<Vec<SharedString>> { Ok(vec!["duck.svg".into()]) }
@@ -34,9 +35,29 @@ pub struct Viewer {
     pub page_image: Option<Arc<RenderImage>>,
     pub image_key: Option<(u64, usize, u32)>,
     pub render_error: Option<String>,
+    pub fit: u8,
+    pub page_input: Entity<InputState>,
 }
 impl Viewer {
-    fn new(paths: AppPaths, cx: &mut Context<Self>) -> Self { Self { history: History::load(&paths.state), paths, current: None, document: None, pages: Vec::new(), sheets: Vec::new(), format: None, loading: false, generation: 0, load_task: None, files: Vec::new(), focus: cx.focus_handle(), page: 0, zoom: 1.0, page_image: None, image_key: None, render_error: None, status: "Read only · files stay on this computer".into() } }
+    fn new(paths: AppPaths, window: &mut Window, cx: &mut Context<Self>) -> Self { Self { history: History::load(&paths.state), paths, current: None, document: None, pages: Vec::new(), sheets: Vec::new(), format: None, loading: false, generation: 0, load_task: None, files: Vec::new(), focus: cx.focus_handle(), page: 0, zoom: 1.0, page_image: None, image_key: None, render_error: None, fit: 1, page_input: cx.new(|cx| InputState::new(window, cx).placeholder("Page #")), status: "Read only · files stay on this computer".into() } }
+    pub fn move_page(&mut self, delta: isize, cx: &mut Context<Self>) { if let Some(page) = self.page.checked_add_signed(delta).filter(|p| *p < self.pages.len()) { self.page = page; cx.notify(); } }
+    pub fn zoom_by(&mut self, factor: f32, cx: &mut Context<Self>) { self.fit = 0; self.zoom = (self.zoom * factor).clamp(0.25, 3.0); cx.notify(); }
+    fn reading_controls(&self, cx: &mut Context<Self>) -> AnyElement {
+        div().flex().flex_wrap().items_center().gap_2().p_2().bg(rgb(0xfffdf7))
+            .child(Button::new("previous-page").label("Previous page").disabled(self.page == 0).on_click(cx.listener(|this, _, _, cx| this.move_page(-1, cx))))
+            .child(div().child(format!("Page {} / {}", self.page + 1, self.pages.len())))
+            .child(Button::new("next-page").label("Next page").disabled(self.page + 1 >= self.pages.len()).on_click(cx.listener(|this, _, _, cx| this.move_page(1, cx))))
+            .child(div().child("Jump to page"))
+            .child(div().w(px(80.)).child(Input::new(&self.page_input)))
+            .child(Button::new("jump-page").label("Go").on_click(cx.listener(|this, _, _, cx| {
+                match this.page_input.read(cx).value().parse::<usize>() { Ok(page) if page > 0 && page <= this.pages.len() => this.page = page - 1, _ => this.status = format!("Enter a page from 1 to {}", this.pages.len()) } cx.notify();
+            })))
+            .child(Button::new("zoom-out").label("Zoom −").on_click(cx.listener(|this, _, _, cx| this.zoom_by(1. / 1.25, cx))))
+            .child(Button::new("zoom-in").label("Zoom +").on_click(cx.listener(|this, _, _, cx| this.zoom_by(1.25, cx))))
+            .child(Button::new("fit-width").label("Fit width").on_click(cx.listener(|this, _, _, cx| { this.fit = 1; cx.notify(); })))
+            .child(Button::new("fit-page").label("Fit page").on_click(cx.listener(|this, _, _, cx| { this.fit = 2; cx.notify(); })))
+            .into_any_element()
+    }
     fn neighbor(&mut self, direction: isize, cx: &mut Context<Self>) {
         let Some(path) = self.current.clone() else { return; };
         let generation = self.generation;
@@ -95,7 +116,7 @@ impl Viewer {
     }
 }
 impl Render for Viewer {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         div().size_full().bg(rgb(0xf5f3ed)).text_color(rgb(0x24231f))
             .id("viewer")
             .key_context("DuxViewer").track_focus(&self.focus)
@@ -103,14 +124,19 @@ impl Render for Viewer {
             .on_action(cx.listener(|this, _: &PreviousFile, _, cx| this.neighbor(-1, cx)))
             .on_action(cx.listener(|this, _: &NextFile, _, cx| this.neighbor(1, cx)))
             .on_action(cx.listener(|this, _: &Home, _, cx| this.home(cx)))
+            .on_action(cx.listener(|this, _: &PreviousPage, _, cx| this.move_page(-1, cx)))
+            .on_action(cx.listener(|this, _: &NextPage, _, cx| this.move_page(1, cx)))
+            .on_action(cx.listener(|this, _: &ZoomIn, _, cx| this.zoom_by(1.25, cx)))
+            .on_action(cx.listener(|this, _: &ZoomOut, _, cx| this.zoom_by(0.8, cx)))
             .on_drop(cx.listener(|this, paths: &ExternalPaths, _, cx| {
                 if let Some(path) = paths.paths().first() { this.open_path(path.clone(), cx); }
             }))
             .text_size(px(14.)).flex().flex_col()
             .child(self.toolbar(cx))
+            .when(!self.pages.is_empty(), |this| this.child(self.reading_controls(cx)))
             .child(div().flex_1().min_h_0().child(if self.loading {
                 div().p_8().child("Opening document… You can open another file while this finishes.").into_any_element()
-            } else if !self.pages.is_empty() { self.document_page(cx) } else { self.welcome(cx) }))
+            } else if !self.pages.is_empty() { self.document_page(window, cx) } else { self.welcome(cx) }))
             .child(div().p_3().border_t_1().border_color(rgb(0xd8d4c9)).child(self.status.clone()))
     }
 }
@@ -135,6 +161,7 @@ pub fn run() {
     Application::new().with_assets(Assets).run(move |cx: &mut App| {
         gpui_component::init(cx);
         cx.bind_keys([KeyBinding::new("ctrl-o", Open, Some("DuxViewer")), KeyBinding::new("alt-left", PreviousFile, Some("DuxViewer")), KeyBinding::new("alt-right", NextFile, Some("DuxViewer")), KeyBinding::new("ctrl-h", Home, Some("DuxViewer"))]);
+        cx.bind_keys([KeyBinding::new("pageup", PreviousPage, Some("DuxViewer")), KeyBinding::new("pagedown", NextPage, Some("DuxViewer")), KeyBinding::new("ctrl-=", ZoomIn, Some("DuxViewer")), KeyBinding::new("ctrl--", ZoomOut, Some("DuxViewer"))]);
         Theme::change(ThemeMode::Light, None, cx);
         let theme = Theme::global_mut(cx);
         theme.colors.primary = rgb(0xf4c542).into();
@@ -149,7 +176,7 @@ pub fn run() {
             titlebar: Some(TitlebarOptions { title: Some("DuxViewer".into()), ..Default::default() }), ..Default::default()
         }, move |window, cx| {
             let viewer = cx.new(|cx| {
-                let mut viewer = Viewer::new(paths, cx);
+                let mut viewer = Viewer::new(paths, window, cx);
                 if let Some(path) = std::env::args_os().nth(1) { viewer.open_path(path.into(), cx); }
                 viewer
             });
