@@ -6,6 +6,7 @@ use gpui::{prelude::*, *};
 use gpui_component::{
     Disableable,
     button::{Button, ButtonVariants},
+    input::Input,
 };
 use std::ops::Range;
 
@@ -50,6 +51,18 @@ impl Viewer {
         let selection = div().id("cell-contents").max_h(px(100.)).overflow_y_scroll().p_2().flex().gap_2()
             .child(Button::new("copy-cells").label("Copy selection").disabled(self.selection.is_none()).on_click(cx.listener(|this, _, _, cx| this.copy_selection(cx))))
             .child(self.selection.map(|(_, cell)| format!("{}{}: {}", column_label(cell.column), cell.row + 1, self.selected_text)).unwrap_or_else(|| "Select a cell to read its full contents. Shift-click extends the selection.".into()));
+        let jump = div()
+            .flex()
+            .gap_2()
+            .items_center()
+            .p_2()
+            .child("Go to cell")
+            .child(div().w(px(100.)).child(Input::new(&self.cell_input)))
+            .child(
+                Button::new("jump-cell")
+                    .label("Go")
+                    .on_click(cx.listener(|this, _, _, cx| this.jump_cell(cx))),
+            );
         let header = div()
             .flex()
             .h(px(30.))
@@ -90,7 +103,7 @@ impl Viewer {
                         }))
                 },
             ));
-        div().size_full().flex().flex_col().child(tabs).when(self.format == Some(crate::core::document::Format::Csv), |d| d.child(delimiters)).child(controls).child(selection).child(header)
+        div().size_full().flex().flex_col().child(tabs).when(self.format == Some(crate::core::document::Format::Csv), |d| d.child(delimiters)).child(controls).child(jump).child(selection).child(header)
             .child(if rows == 0 || sheet.columns == 0 { div().p_8().child("This sheet is empty.").into_any_element() } else {
                 uniform_list("grid", rows, cx.processor(|this, range: Range<usize>, _, cx| {
                     this.row = range.start;
@@ -155,6 +168,26 @@ impl Viewer {
             });
         })
         .detach();
+        cx.notify();
+    }
+    pub fn jump_cell(&mut self, cx: &mut Context<Self>) {
+        let result = crate::core::document::parse_cell(&self.cell_input.read(cx).value());
+        match result {
+            Ok(cell)
+                if self
+                    .sheets
+                    .get(self.active_sheet)
+                    .is_some_and(|s| cell.row < s.rows && cell.column < s.columns) =>
+            {
+                self.row = cell.row;
+                self.column = cell.column;
+                self.grid_scroll
+                    .scroll_to_item(cell.row, ScrollStrategy::Center);
+                self.select_cell(cell, false);
+            }
+            Ok(_) => self.status = "That cell is outside the current sheet's used range.".into(),
+            Err(error) => self.status = error.to_string(),
+        }
         cx.notify();
     }
     pub fn request_rows(&mut self, range: Range<usize>, cx: &mut Context<Self>) {

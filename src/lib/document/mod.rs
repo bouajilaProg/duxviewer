@@ -57,6 +57,33 @@ pub struct Cell {
     pub row: usize,
     pub column: usize,
 }
+pub fn parse_cell(address: &str) -> Result<Cell> {
+    let address = address.trim();
+    let split = address
+        .bytes()
+        .position(|b| b.is_ascii_digit())
+        .context("Use a cell address such as A1")?;
+    ensure!(split > 0, "A cell address must include a column name");
+    let mut column = 0usize;
+    for letter in address[..split].bytes() {
+        ensure!(
+            letter.is_ascii_alphabetic(),
+            "Column names use letters A to Z"
+        );
+        column = column
+            .checked_mul(26)
+            .and_then(|c| c.checked_add((letter.to_ascii_uppercase() - b'A' + 1) as usize))
+            .context("Column address is too large")?;
+    }
+    let row = address[split..]
+        .parse::<usize>()
+        .context("Row number is invalid")?;
+    ensure!(row > 0, "Row numbers start at 1");
+    Ok(Cell {
+        row: row - 1,
+        column: column - 1,
+    })
+}
 
 pub fn column_label(mut index: usize) -> String {
     let mut label = String::new();
@@ -168,5 +195,32 @@ mod tests {
         };
         let width = p.render_width(4096).unwrap();
         assert!(width as f32 * width as f32 * 1.4 <= 16_000_000.);
+    }
+    #[test]
+    fn parses_grid_cell_addresses() {
+        assert_eq!(
+            parse_cell(" aa12 ").unwrap(),
+            Cell {
+                row: 11,
+                column: 26
+            }
+        );
+        assert_eq!(
+            parse_cell("XFD1048576").unwrap(),
+            Cell {
+                row: 1_048_575,
+                column: 16_383
+            }
+        );
+        for address in [
+            "A0",
+            "12",
+            "A-1",
+            "é1",
+            "A1B",
+            "ZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZ1",
+        ] {
+            assert!(parse_cell(address).is_err());
+        }
     }
 }

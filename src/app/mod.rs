@@ -78,6 +78,7 @@ pub struct Viewer {
     pub page_width: u32,
     pub fit: u8,
     pub page_input: Entity<InputState>,
+    pub cell_input: Entity<InputState>,
     pub active_sheet: usize,
     pub row: usize,
     pub column: usize,
@@ -115,6 +116,7 @@ impl Viewer {
             page_width: 0,
             fit: 1,
             page_input: cx.new(|cx| InputState::new(window, cx).placeholder("Page #")),
+            cell_input: cx.new(|cx| InputState::new(window, cx).placeholder("A1")),
             active_sheet: 0,
             row: 0,
             column: 0,
@@ -143,6 +145,15 @@ impl Viewer {
             |this, _, event: &gpui_component::input::InputEvent, cx| {
                 if matches!(event, gpui_component::input::InputEvent::PressEnter { .. }) {
                     this.jump_page(cx);
+                }
+            },
+        )
+        .detach();
+        cx.subscribe(
+            &viewer.cell_input,
+            |this, _, event: &gpui_component::input::InputEvent, cx| {
+                if matches!(event, gpui_component::input::InputEvent::PressEnter { .. }) {
+                    this.jump_cell(cx);
                 }
             },
         )
