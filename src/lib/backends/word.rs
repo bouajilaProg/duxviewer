@@ -34,7 +34,7 @@ impl WordDocument {
             .pages
             .get(index)
             .context("Page index is out of range")?;
-        let scale = width.clamp(64, 4096) as f32 / page.width.max(1.0);
+        let scale = page.render_width(width)? as f32 / page.width;
         let pixmap = docboss_render::render_page(&self.document.layout(), index, scale)?;
         if !pixmap.diagnostics.is_empty() {
             tracing::warn!(

@@ -15,6 +15,26 @@ pub struct PageSize {
     pub width: f32,
     pub height: f32,
 }
+impl PageSize {
+    pub fn render_width(&self, requested: u32) -> Result<u32> {
+        ensure!(
+            self.width.is_finite()
+                && self.height.is_finite()
+                && self.width > 0.
+                && self.height > 0.,
+            "Page has invalid dimensions"
+        );
+        let ratio = self.height / self.width;
+        let width = (requested.clamp(64, 4096) as f32)
+            .min((16_000_000. / ratio).sqrt())
+            .min(16_384. / ratio);
+        ensure!(
+            width >= 64.,
+            "Page aspect ratio exceeds the rendering budget"
+        );
+        Ok(width as u32)
+    }
+}
 
 #[derive(Clone)]
 pub struct PagePixels {
@@ -115,5 +135,38 @@ mod tests {
         assert_eq!(column_label(25), "Z");
         assert_eq!(column_label(26), "AA");
         assert_eq!(column_label(701), "ZZ");
+    }
+    #[test]
+    fn render_budget_rejects_invalid_geometry() {
+        assert!(
+            PageSize {
+                width: 0.,
+                height: 10.
+            }
+            .render_width(720)
+            .is_err()
+        );
+        assert!(
+            PageSize {
+                width: 1.,
+                height: f32::INFINITY
+            }
+            .render_width(720)
+            .is_err()
+        );
+        assert!(
+            PageSize {
+                width: 1.,
+                height: 1_000_000.
+            }
+            .render_width(720)
+            .is_err()
+        );
+        let p = PageSize {
+            width: 600.,
+            height: 840.,
+        };
+        let width = p.render_width(4096).unwrap();
+        assert!(width as f32 * width as f32 * 1.4 <= 16_000_000.);
     }
 }

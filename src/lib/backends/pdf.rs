@@ -117,6 +117,11 @@ impl PdfDocument {
         Ok(Self { requests, pages })
     }
     pub fn render(&self, index: usize, width: u32) -> Result<PagePixels> {
+        let width = self
+            .pages
+            .get(index)
+            .context("Page index is out of range")?
+            .render_width(width)?;
         let (reply, result) = mpsc::channel();
         self.requests.send(Request::Render(index, width, reply))?;
         result.recv().context("PDF render worker stopped")?

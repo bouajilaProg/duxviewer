@@ -18,6 +18,7 @@ pub enum Engine {
         active: usize,
     },
 }
+
 pub struct OpenedDocument {
     pub engine: Engine,
     pub format: Format,
@@ -105,5 +106,66 @@ impl OpenedDocument {
             Engine::Excel { sheet, .. } => Ok(sheet.rows(rows, columns)),
             _ => bail!("This document is not a spreadsheet"),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn fixture(name: &str) -> std::path::PathBuf {
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures")
+            .join(name)
+    }
+    #[test]
+    fn opens_synthetic_office_and_csv_without_source_writes() {
+        for name in ["sample.docx", "sample.xlsx", "sample.csv"] {
+            let path = fixture(name);
+            let before = std::fs::read(&path).unwrap();
+            let mut doc = OpenedDocument::open(&path, None).unwrap();
+            match doc.format {
+                Format::Word => {
+                    assert_eq!(doc.pages().len(), 2);
+                    assert!(doc.text(0).unwrap().contains("duck"));
+                    assert!(doc.render(0, 400).unwrap().height > 0);
+                }
+                Format::Excel => {
+                    assert_eq!(doc.rows(0..2, 0..3).unwrap()[1][1], "42");
+                    assert!(doc.rows(1..2, 2..3).unwrap()[0][0].starts_with("2025-01-01"));
+                    assert_eq!(
+                        doc.rows(3..4, 1..2).unwrap()[0][0],
+                        "[formula result unavailable]"
+                    );
+                    doc.switch_sheet(1).unwrap();
+                    assert_eq!(doc.sheets()[1].rows, 0);
+                }
+                Format::Csv => assert_eq!(doc.rows(1..2, 0..1).unwrap()[0][0], "Duck"),
+                _ => unreachable!(),
+            }
+            drop(doc);
+            assert_eq!(std::fs::read(&path).unwrap(), before);
+        }
+    }
+    #[test]
+    fn corrupt_office_files_return_errors() {
+        let dir = tempfile::tempdir().unwrap();
+        for name in ["broken.docx", "broken.xlsx"] {
+            let path = dir.path().join(name);
+            std::fs::write(&path, b"PK\x03\x04broken").unwrap();
+            assert!(OpenedDocument::open(&path, None).is_err());
+        }
+    }
+    #[test]
+    #[ignore = "requires bundled PDFium"]
+    fn pdf_text_rendering_and_source_integrity() {
+        let path = fixture("sample.pdf");
+        let before = std::fs::read(&path).unwrap();
+        let doc = OpenedDocument::open(&path, None).unwrap();
+        assert_eq!(doc.pages().len(), 2);
+        assert!(doc.text(0).unwrap().contains("duck"));
+        assert!(doc.render(1, 600).is_ok());
+        let second = OpenedDocument::open(&path, None).unwrap();
+        assert!(second.render(0, 600).is_ok());
+        assert_eq!(std::fs::read(path).unwrap(), before);
     }
 }

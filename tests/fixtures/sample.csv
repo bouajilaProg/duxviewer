@@ -1,0 +1,5 @@
+Name,Value,Notes
+Duck,42,"Quoted ""text"", with comma"
+Multiline,,"first line
+second line"
+Arabic,123,مرحبا بالعالم
