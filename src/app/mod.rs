@@ -46,6 +46,10 @@ impl Viewer {
 impl Render for Viewer {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         div().size_full().bg(rgb(0xf5f3ed)).text_color(rgb(0x24231f))
+            .id("viewer")
+            .on_drop(cx.listener(|this, paths: &ExternalPaths, _, cx| {
+                if let Some(path) = paths.paths().first() { this.open_path(path.clone(), cx); }
+            }))
             .text_size(px(14.)).flex().flex_col()
             .child(div().flex_1().min_h_0().child(self.welcome(cx)))
             .child(div().p_3().border_t_1().border_color(rgb(0xd8d4c9)).child(self.status.clone()))
