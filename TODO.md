@@ -15,7 +15,6 @@ Each card is one reviewable change with its own commit. Move a card to In progre
 
 ### GPUI pages and file workflow
 
-- [ ] **38 · Complete keyboard and focus behavior.** Tab order, Enter/Space, Escape and reading shortcuts work; focus and disabled states are visible.
 
 ### Distribution and verification
 
@@ -98,8 +97,11 @@ None.
 
 
 
+
+
 ## Done
 
+- [x] **38 · Complete keyboard and focus behavior.** Tab order, Enter/Space, Escape and reading shortcuts work; focus and disabled states are visible.
 - [x] **37 · Expose log location.** Open-log-folder and copy-log-path controls work; show failures without replacing the document.
 - [x] **36 · Restore reading positions.** Reopen at saved page/sheet/scroll/zoom; clamp positions when a file changes.
 - [x] **35 · Add grid search.** Search cell values without blocking interaction; jump to the matching sheet/row/cell.

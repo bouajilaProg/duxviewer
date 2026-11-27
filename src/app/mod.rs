@@ -37,7 +37,9 @@ actions!(
         ExtendRight,
         Find,
         NextResult,
-        PreviousResult
+        PreviousResult,
+        Dismiss,
+        Quit
     ]
 );
 impl AssetSource for Assets {
@@ -90,7 +92,7 @@ pub struct Viewer {
 }
 impl Viewer {
     fn new(paths: AppPaths, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        Self {
+        let viewer = Self {
             history: History::load(&paths.state),
             paths,
             current: None,
@@ -125,7 +127,10 @@ impl Viewer {
             selected_text: String::new(),
             search: SearchUi::new(window, cx),
             status: "Read only · files stay on this computer".into(),
-        }
+        };
+        cx.subscribe(&viewer.search.query, |this, _, event: &gpui_component::input::InputEvent, cx| { if matches!(event, gpui_component::input::InputEvent::PressEnter { .. }) { this.start_search(cx); } }).detach();
+        cx.subscribe(&viewer.page_input, |this, _, event: &gpui_component::input::InputEvent, cx| { if matches!(event, gpui_component::input::InputEvent::PressEnter { .. }) { this.jump_page(cx); } }).detach();
+        viewer
     }
     pub fn move_page(&mut self, delta: isize, cx: &mut Context<Self>) {
         if let Some(page) = self
@@ -134,6 +139,7 @@ impl Viewer {
             .filter(|p| *p < self.pages.len())
         {
             self.page = page;
+            self.search.page_text = None;
             self.page_list.scroll_to_reveal_item(page);
             cx.notify();
         }
@@ -142,6 +148,12 @@ impl Viewer {
         self.fit = 0;
         self.zoom = (self.zoom * factor).clamp(0.25, 3.0);
         cx.notify();
+    }
+    fn jump_page(&mut self, cx: &mut Context<Self>) {
+        match self.page_input.read(cx).value().parse::<usize>() {
+            Ok(page) if page > 0 && page <= self.pages.len() => { self.page = page - 1; self.search.page_text = None; self.page_list.scroll_to_reveal_item(self.page); },
+            _ => self.status = format!("Enter a page from 1 to {}", self.pages.len()),
+        } cx.notify();
     }
     fn reading_controls(&self, cx: &mut Context<Self>) -> AnyElement {
         div()
@@ -365,6 +377,8 @@ impl Render for Viewer {
             .on_action(cx.listener(|this, _: &PreviousFile, _, cx| this.neighbor(-1, cx)))
             .on_action(cx.listener(|this, _: &NextFile, _, cx| this.neighbor(1, cx)))
             .on_action(cx.listener(|this, _: &Home, _, cx| this.home(cx)))
+            .on_action(cx.listener(|this, _: &Dismiss, window, cx| { this.search.cancel(); this.focus.focus(window); cx.notify(); }))
+            .on_action(cx.listener(|this, _: &Quit, window, _| { this.save_position(); window.remove_window(); }))
             .on_action(cx.listener(|this, _: &Find, window, cx| this.search.query.update(cx, |input, cx| input.focus(window, cx))))
             .on_action(cx.listener(|this, _: &NextResult, _, cx| this.search_result(1, cx)))
             .on_action(cx.listener(|this, _: &PreviousResult, _, cx| this.search_result(-1, cx)))
@@ -508,6 +522,7 @@ pub fn run() {
         .with_assets(Assets)
         .run(move |cx: &mut App| {
             gpui_component::init(cx);
+            cx.bind_keys([KeyBinding::new("escape", Dismiss, Some("DuxViewer")), KeyBinding::new("ctrl-q", Quit, Some("DuxViewer"))]);
             cx.bind_keys([KeyBinding::new("ctrl-f", Find, Some("DuxViewer")), KeyBinding::new("f3", NextResult, Some("DuxViewer")), KeyBinding::new("shift-f3", PreviousResult, Some("DuxViewer"))]);
             cx.bind_keys([
                 KeyBinding::new("ctrl-o", Open, Some("DuxViewer")),
