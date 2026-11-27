@@ -8,21 +8,6 @@ impl Viewer {
         let Some(size) = self.pages.get(self.page).cloned() else {
             return div().p_8().child("No pages to display.").into_any_element();
         };
-        // Capture before the page list consumes the wheel as a normal scroll.
-        let viewer = cx.entity().downgrade();
-        window.on_mouse_event(move |event: &ScrollWheelEvent, phase, _, cx| {
-            if phase != DispatchPhase::Capture || !event.modifiers.control {
-                return;
-            }
-            let delta = f32::from(event.delta.pixel_delta(px(48.)).y);
-            if delta == 0. || !delta.is_finite() {
-                return;
-            }
-            let _ = viewer.update(cx, |this, cx| {
-                this.zoom_by((delta * 0.003).clamp(-0.25, 0.25).exp(), cx);
-            });
-            cx.stop_propagation();
-        });
         let content_width = f32::from(window.viewport_size().width).max(160.);
         let available_width = (content_width - 48.).max(112.);
         let viewport_height = f32::from(self.page_list.viewport_bounds().size.height);
@@ -53,12 +38,40 @@ impl Viewer {
         )
         .w(px((width as f32 + 48.).max(content_width)))
         .h_full();
+        let viewer = cx.entity().downgrade();
+        // Window input listeners must be registered during paint. Capture the
+        // modified wheel before the page list handles it as ordinary scrolling.
+        let zoom_input = canvas(
+            |bounds, window, _| window.insert_hitbox(bounds, HitboxBehavior::Normal),
+            move |_, hitbox, window, _| {
+                window.on_mouse_event(move |event: &ScrollWheelEvent, phase, window, cx| {
+                    if phase != DispatchPhase::Capture
+                        || !event.modifiers.control
+                        || !hitbox.should_handle_scroll(window)
+                    {
+                        return;
+                    }
+                    let delta = f32::from(event.delta.pixel_delta(px(48.)).y);
+                    if delta == 0. || !delta.is_finite() {
+                        return;
+                    }
+                    let _ = viewer.update(cx, |this, cx| {
+                        this.zoom_by((delta * 0.003).clamp(-0.25, 0.25).exp(), cx);
+                    });
+                    cx.stop_propagation();
+                });
+            },
+        )
+        .absolute()
+        .inset_0()
+        .size_full();
         div()
             .id("horizontal-pages")
             .size_full()
             .bg(rgb(0xf3f4f5))
             .overflow_x_scroll()
             .child(pages)
+            .child(zoom_input)
             .into_any_element()
     }
 
