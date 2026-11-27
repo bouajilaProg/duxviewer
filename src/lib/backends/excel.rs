@@ -1,7 +1,33 @@
 use anyhow::{Context, Result};
 use calamine::{Reader, Sheets, open_workbook_auto};
 use std::{fs::File, io::BufReader, path::Path};
-use crate::core::document::Sheet;
+use crate::core::document::{Sheet, Row};
+use calamine::{Data, DataType};
+use std::ops::Range;
+
+pub struct ExcelSheet {
+    pub values: calamine::Range<Data>,
+    formulas: calamine::Range<String>,
+}
+impl ExcelSheet {
+    pub fn rows(&self, rows: Range<usize>, columns: Range<usize>) -> Vec<Row> {
+        rows.map(|row| columns.clone().map(|column| {
+            let position = (row as u32, column as u32);
+            let value = self.values.get_value(position).unwrap_or(&Data::Empty);
+            if matches!(value, Data::Empty) && self.formulas.get_value(position).is_some_and(|v| !v.is_empty()) {
+                "[formula result unavailable]".into()
+            } else { display(value) }
+        }).collect()).collect()
+    }
+}
+fn display(value: &Data) -> String {
+    match value {
+        Data::Empty => String::new(),
+        Data::DateTime(_) => value.as_datetime().map(|v| v.format("%Y-%m-%d %H:%M:%S").to_string()).unwrap_or_else(|| value.to_string()),
+        Data::Error(error) => format!("{error:?}"),
+        _ => value.to_string(),
+    }
+}
 
 pub struct ExcelDocument {
     workbook: Sheets<BufReader<File>>,
@@ -10,6 +36,14 @@ pub struct ExcelDocument {
 
 #[cfg(test)] mod tests {
     use super::*;
+    #[test] fn preserves_blanks_and_marks_missing_formula_results() {
+        let mut values = calamine::Range::new((0, 0), (1, 2));
+        values.set_value((0, 1), Data::Float(42.0));
+        let mut formulas = calamine::Range::new((0, 0), (1, 2));
+        formulas.set_value((1, 2), "SUM(A1:B1)".into());
+        let sheet = ExcelSheet { values, formulas };
+        assert_eq!(sheet.rows(0..2, 0..3), vec![vec!["", "42", ""], vec!["", "", "[formula result unavailable]"]]);
+    }
     #[test]
     #[ignore = "requires DUXVIEWER_FIXTURES containing issues.xls and issues.xlsx from calamine"]
     fn opens_both_excel_containers() {
@@ -22,6 +56,12 @@ pub struct ExcelDocument {
     }
 }
 impl ExcelDocument {
+    pub fn sheet(&mut self, index: usize) -> Result<ExcelSheet> {
+        let values = self.load_sheet(index)?;
+        let name = &self.sheets[index].name;
+        let formulas = self.workbook.worksheet_formula(name).context("Cannot read worksheet formulas")?;
+        Ok(ExcelSheet { values, formulas })
+    }
     pub fn open(path: &Path) -> Result<Self> {
         let workbook = open_workbook_auto(path).context("Cannot open Excel workbook; encrypted workbooks are not supported")?;
         let sheets = workbook.sheet_names().iter().map(|name| Sheet { name: name.clone(), ..Sheet::default() }).collect();

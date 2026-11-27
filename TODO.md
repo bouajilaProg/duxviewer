@@ -14,7 +14,6 @@ Each card is one reviewable change with its own commit. Move a card to In progre
 
 ### Document models and readers
 
-- [ ] **19 · Read Excel cell values.** Preserve blank cells, dates and saved formula results; missing results are explicit; no recalculation or macros.
 - [ ] **20 · Render PDF pages.** Return page count, dimensions and pixels at requested scale; test first/last page and invalid page requests.
 - [ ] **21 · Render Word pages.** Connect the validated engine to the page model; verify text, image and table fixtures; document layout differences.
 - [ ] **22 · Bound the page cache.** Evict by byte budget; keys include source identity, page and scale; test eviction and invalidation.
@@ -77,8 +76,11 @@ None.
 
 
 
+
+
 ## Done
 
+- [x] **19 · Read Excel cell values.** Preserve blank cells, dates and saved formula results; missing results are explicit; no recalculation or macros.
 - [x] **18 · Read Excel sheet metadata.** List sheets and open the selected sheet; verify XLS and XLSX fixtures.
 - [x] **17 · Add CSV parsing options.** Detect likely delimiter; changing delimiter reloads the grid; report invalid encoding with a useful recovery path.
 - [x] **16 · Index large CSV files.** Record parser-safe offsets and fetch row windows without storing all cells; test seeking across multiline records.
