@@ -48,6 +48,14 @@ impl History {
         std::fs::write(&temp, serde_json::to_vec_pretty(&self.entries)?)?;
         std::fs::rename(temp, &self.path).context("Cannot persist history")
     }
+    pub fn remove(&mut self, path: &Path) -> Result<()> {
+        self.entries.retain(|entry| entry.path != path);
+        self.save()
+    }
+    pub fn clear(&mut self) -> Result<()> {
+        self.entries.clear();
+        self.save()
+    }
 }
 
 #[cfg(test)] mod tests {
@@ -63,5 +71,14 @@ impl History {
         assert_eq!(loaded.entries.iter().filter(|e| e.path == p).count(), 1);
         std::fs::write(temp.path().join("recent.json"), "broken").unwrap();
         assert!(History::load(temp.path()).entries.is_empty());
+    }
+    #[test] fn removal_preserves_source_files() {
+        let temp = tempfile::tempdir().unwrap();
+        let p = temp.path().join("source.csv"); std::fs::write(&p, "source").unwrap();
+        let mut history = History::load(temp.path()); history.touch(&p).unwrap();
+        history.remove(&p).unwrap(); assert!(History::load(temp.path()).entries.is_empty());
+        history.touch(&p).unwrap(); history.clear().unwrap();
+        assert!(History::load(temp.path()).entries.is_empty());
+        assert_eq!(std::fs::read_to_string(p).unwrap(), "source");
     }
 }
