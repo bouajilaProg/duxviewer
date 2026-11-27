@@ -18,7 +18,6 @@ Each card is one reviewable change with its own commit. Move a card to In progre
 
 ### Distribution and verification
 
-- [ ] **39 · Prepare bundled PDFium.** Explicit packaging step pins version and checksum, includes engine licenses, and produces an app-relative engine path; no runtime downloads.
 - [ ] **40 · Write user and contributor docs.** README covers install/run, formats and fidelity, shortcuts, logs, privacy, architecture and development commands; add project license.
 - [ ] **41 · Add CI checks.** Formatting, tests, lint and build run with documented dependencies; engine-backed tests explicitly provision their engine.
 - [ ] **42 · Verify document integrity and errors.** Source hashes stay unchanged; corrupt/empty/encrypted fixtures return controlled errors; record actual results.
@@ -99,8 +98,11 @@ None.
 
 
 
+
+
 ## Done
 
+- [x] **39 · Prepare bundled PDFium.** Explicit packaging step pins version and checksum, includes engine licenses, and produces an app-relative engine path; no runtime downloads.
 - [x] **38 · Complete keyboard and focus behavior.** Tab order, Enter/Space, Escape and reading shortcuts work; focus and disabled states are visible.
 - [x] **37 · Expose log location.** Open-log-folder and copy-log-path controls work; show failures without replacing the document.
 - [x] **36 · Restore reading positions.** Reopen at saved page/sheet/scroll/zoom; clamp positions when a file changes.
