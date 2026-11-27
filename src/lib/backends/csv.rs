@@ -5,6 +5,22 @@ use std::{fs::File, path::PathBuf, ops::Range};
 use crate::core::document::Sheet;
 
 const STRIDE: usize = 256;
+pub const DELIMITERS: [(u8, &str); 4] = [(b',', "Comma"), (b';', "Semicolon"), (b'\t', "Tab"), (b'|', "Pipe")];
+pub fn detect_delimiter(path: &Path) -> Result<u8> {
+    use std::io::Read;
+    let mut bytes = Vec::new(); File::open(path)?.take(64 * 1024).read_to_end(&mut bytes)?;
+    let mut best = (0, b',');
+    for (delimiter, _) in DELIMITERS {
+        let mut reader = csv::ReaderBuilder::new().has_headers(false).flexible(true).delimiter(delimiter).from_reader(bytes.as_slice());
+        let widths: Vec<_> = reader.byte_records().take(32).filter_map(Result::ok).map(|r| r.len()).collect();
+        if let Some(&width) = widths.first() {
+            let consistent = widths.iter().filter(|&&w| w == width).count();
+            let score = if width > 1 { consistent * width } else { 0 };
+            if score > best.0 { best = (score, delimiter); }
+        }
+    }
+    Ok(best.1)
+}
 pub struct CsvDocument {
     path: PathBuf,
     delimiter: u8,
@@ -39,6 +55,7 @@ fn reader(path: &Path, delimiter: u8) -> Result<csv::Reader<File>> {
     Ok(csv::ReaderBuilder::new().has_headers(false).flexible(true).delimiter(delimiter).from_path(path)?)
 }
 
+#[cfg(test)]
 pub fn read_records(path: &Path, delimiter: u8) -> Result<Vec<Row>> {
     let mut reader = csv::ReaderBuilder::new().has_headers(false).flexible(true).delimiter(delimiter).from_path(path)?;
     reader.records().map(|record| {
@@ -64,5 +81,12 @@ pub fn read_records(path: &Path, delimiter: u8) -> Result<Vec<Row>> {
         assert_eq!(doc.offsets.len(), 4); assert_eq!(doc.sheet.rows, 1000);
         let rows = doc.rows(510..514).unwrap(); assert_eq!(rows[0], ["510", "line\n510"]); assert_eq!(rows.len(), 4);
         assert!(doc.rows(1000..1005).unwrap().is_empty());
+    }
+    #[test] fn delimiter_detection_and_invalid_encoding() {
+        let temp = tempfile::tempdir().unwrap(); let path = temp.path().join("data.csv");
+        std::fs::write(&path, "name;value\na;\"b,c\"\n").unwrap(); assert_eq!(detect_delimiter(&path).unwrap(), b';');
+        assert_eq!(CsvDocument::open(&path, b';').unwrap().sheet.columns, 2);
+        assert_ne!(CsvDocument::open(&path, b',').unwrap().rows(0..2).unwrap(), CsvDocument::open(&path, b';').unwrap().rows(0..2).unwrap());
+        std::fs::write(&path, [0xff, 0xfe, b'a']).unwrap(); assert!(CsvDocument::open(&path, b',').is_err());
     }
 }
