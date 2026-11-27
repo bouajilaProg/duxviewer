@@ -29,6 +29,7 @@ Each card is one reviewable change with its own commit. Move a card to In progre
 
 
 
+
 - [ ] **43 · Run desktop smoke checks.** Exercise every shipped control, loading/error states and rapid switching; measure representative large-file memory and first-content latency; record unavailable checks.
 
 
@@ -112,6 +113,7 @@ Each card is one reviewable change with its own commit. Move a card to In progre
 
 ## Done
 
+- [x] **39b · Package linked documentation:** include README-linked docs and the duck asset, and make archive checksums usable after download.
 - [x] **12a · Refresh folder boundaries automatically:** scan the open document's folder in the background every two seconds, discard stale scans and stop with the window.
 - [x] **43f · Keep recent files within the window:** display bounded filenames and expose full paths through tooltips instead of oversized path buttons.
 - [x] **43d · Keep Word text on its rendered page:** extract laid-out glyph runs so continued paragraphs are searchable on the correct page; add a page-break regression test.

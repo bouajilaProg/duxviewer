@@ -40,6 +40,7 @@ Keep the executable and its `lib/` folder together. The release archive includes
 | Action | Shortcut / control |
 | --- | --- |
 | Open document | Ctrl+O |
+| Jump to a cell | Enter an A1 address in Go to cell |
 | Recent files | Ctrl+H |
 | Previous / next file | Alt+Left / Alt+Right |
 | Previous / next page | Page Up / Page Down |
@@ -87,3 +88,5 @@ src/
 Parsing/rendering runs off the UI thread. Stale file completions are discarded. Documents use virtual page rendering, at most two pending page renders, and a 96 MiB CPU image cache with GPU image eviction. CSV offsets are indexed every 256 records; only a row/column window is retained. Excel loads sheets on demand, but a selected sheet's values/formulas are materialized by Calamine. Word layout may process the full document before first display. These mechanisms are not a claim of constant memory for every input.
 
 Follow the bite-sized [kanban](TODO.md), [engine evaluation](docs/ENGINE-NOTES.md), and [verification record](docs/VERIFICATION.md). See [CONTRIBUTING.md](CONTRIBUTING.md) for checks. MIT licensed application code; third-party engines retain their own licenses.
+
+The locally built archive requires glibc 2.44+. Build from source for an older Linux distribution. Word page text uses the rendered glyph positions to infer word gaps and may differ from the document's logical text for complex scripts or layouts.

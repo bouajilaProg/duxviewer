@@ -1,5 +1,7 @@
 # Distribution
 
+The archive built in this workspace requires **glibc 2.44 or newer**, as verified from the executable's ELF symbol versions. It has been tested on the local Linux desktop only. Build from source on older distributions; the Ubuntu CI build uses its own system baseline. No claim of compatibility with every Linux distribution is made.
+
 The initial package targets Linux x86_64, with GPUI's Vulkan renderer and Wayland/X11 support. Rust and Word/CSV/Excel libraries are compiled into the executable. PDFium is shipped at `lib/libpdfium.so` beside it. Do not copy only the executable out of a release archive.
 
 PDFium binary source: bblanchon/pdfium-binaries, Chromium build 8179, `pdfium-linux-x64.tgz`.
