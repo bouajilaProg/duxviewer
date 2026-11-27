@@ -1,1 +1,1 @@
-//! Local application services.
+pub mod paths;
