@@ -39,9 +39,18 @@ pub struct Viewer {
     pub page_width: u32,
     pub fit: u8,
     pub page_input: Entity<InputState>,
+    pub active_sheet: usize,
+    pub row: usize,
+    pub column: usize,
+    pub grid_rows: Vec<crate::core::document::Row>,
+    pub grid_start: usize,
+    pub visible_columns: std::ops::Range<usize>,
+    pub loaded_columns: std::ops::Range<usize>,
+    pub grid_pending: bool,
+    pub grid_scroll: UniformListScrollHandle,
 }
 impl Viewer {
-    fn new(paths: AppPaths, window: &mut Window, cx: &mut Context<Self>) -> Self { Self { history: History::load(&paths.state), paths, current: None, document: None, pages: Vec::new(), sheets: Vec::new(), format: None, loading: false, generation: 0, load_task: None, files: Vec::new(), focus: cx.focus_handle(), page: 0, zoom: 1.0, images: crate::core::cache::ByteCache::new(96 * 1024 * 1024), pending: Default::default(), render_errors: Default::default(), page_list: ListState::new(0, ListAlignment::Top, px(300.)), page_width: 0, fit: 1, page_input: cx.new(|cx| InputState::new(window, cx).placeholder("Page #")), status: "Read only · files stay on this computer".into() } }
+    fn new(paths: AppPaths, window: &mut Window, cx: &mut Context<Self>) -> Self { Self { history: History::load(&paths.state), paths, current: None, document: None, pages: Vec::new(), sheets: Vec::new(), format: None, loading: false, generation: 0, load_task: None, files: Vec::new(), focus: cx.focus_handle(), page: 0, zoom: 1.0, images: crate::core::cache::ByteCache::new(96 * 1024 * 1024), pending: Default::default(), render_errors: Default::default(), page_list: ListState::new(0, ListAlignment::Top, px(300.)), page_width: 0, fit: 1, page_input: cx.new(|cx| InputState::new(window, cx).placeholder("Page #")), active_sheet: 0, row: 0, column: 0, grid_rows: Vec::new(), grid_start: 0, visible_columns: 0..0, loaded_columns: 0..0, grid_pending: false, grid_scroll: UniformListScrollHandle::new(), status: "Read only · files stay on this computer".into() } }
     pub fn move_page(&mut self, delta: isize, cx: &mut Context<Self>) { if let Some(page) = self.page.checked_add_signed(delta).filter(|p| *p < self.pages.len()) { self.page = page; self.page_list.scroll_to_reveal_item(page); cx.notify(); } }
     pub fn zoom_by(&mut self, factor: f32, cx: &mut Context<Self>) { self.fit = 0; self.zoom = (self.zoom * factor).clamp(0.25, 3.0); cx.notify(); }
     fn reading_controls(&self, cx: &mut Context<Self>) -> AnyElement {
@@ -86,6 +95,7 @@ impl Viewer {
     pub fn open_path(&mut self, path: PathBuf, cx: &mut Context<Self>) {
         self.generation += 1; let generation = self.generation;
         self.page = 0; self.page_width = 0; self.pending.clear(); self.render_errors.clear();
+        self.active_sheet = 0; self.column = 0; self.row = 0; self.grid_rows.clear(); self.grid_pending = false; self.loaded_columns = 0..0; self.grid_scroll = UniformListScrollHandle::new();
         for image in self.images.clear() { cx.drop_image(image, None); }
         self.loading = true; self.document = None; self.pages.clear(); self.sheets.clear(); self.format = None;
         self.status = "Opening document…".into(); self.current = Some(path.clone());
@@ -141,7 +151,7 @@ impl Render for Viewer {
             .when(!self.pages.is_empty(), |this| this.child(self.reading_controls(cx)))
             .child(div().flex_1().min_h_0().child(if self.loading {
                 div().p_8().child("Opening document… You can open another file while this finishes.").into_any_element()
-            } else if !self.pages.is_empty() { self.document_page(window, cx) } else { self.welcome(cx) }))
+            } else if !self.pages.is_empty() { self.document_page(window, cx) } else if !self.sheets.is_empty() { self.spreadsheet_page(window, cx) } else { self.welcome(cx) }))
             .child(div().p_3().border_t_1().border_color(rgb(0xd8d4c9)).child(self.status.clone()))
     }
 }

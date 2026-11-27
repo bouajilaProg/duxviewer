@@ -15,7 +15,6 @@ Each card is one reviewable change with its own commit. Move a card to In progre
 
 ### GPUI pages and file workflow
 
-- [ ] **31 · Build the spreadsheet grid.** Row/column headers align; vertical and horizontal viewport rendering handles large dimensions.
 - [ ] **32 · Wire sheet switching.** Active tab matches displayed cells; empty sheets have an explicit state; parsing stays off the UI thread.
 - [ ] **33 · Add cell selection and copy.** Keyboard/mouse selection exposes full cell contents and copies tab-separated ranges.
 - [ ] **34 · Add document search.** Search extracted text with next/previous result navigation; disclose backend text limitations.
@@ -91,8 +90,11 @@ None.
 
 
 
+
+
 ## Done
 
+- [x] **31 · Build the spreadsheet grid.** Row/column headers align; vertical and horizontal viewport rendering handles large dimensions.
 - [x] **30 · Virtualize document scrolling.** Render visible pages plus a small buffer; prioritize viewport requests; release obsolete image resources.
 - [x] **29 · Add page navigation and zoom.** First/last boundaries work; zoom, fit-width and fit-page respect window resizing.
 - [x] **28 · Show a rendered document page.** PDF and Word share the reading surface; preserve aspect ratio; show retryable render failures.
