@@ -29,9 +29,14 @@ pub struct Viewer {
     load_task: Option<Task<()>>,
     pub files: Vec<PathBuf>,
     focus: FocusHandle,
+    pub page: usize,
+    pub zoom: f32,
+    pub page_image: Option<Arc<RenderImage>>,
+    pub image_key: Option<(u64, usize, u32)>,
+    pub render_error: Option<String>,
 }
 impl Viewer {
-    fn new(paths: AppPaths, cx: &mut Context<Self>) -> Self { Self { history: History::load(&paths.state), paths, current: None, document: None, pages: Vec::new(), sheets: Vec::new(), format: None, loading: false, generation: 0, load_task: None, files: Vec::new(), focus: cx.focus_handle(), status: "Read only · files stay on this computer".into() } }
+    fn new(paths: AppPaths, cx: &mut Context<Self>) -> Self { Self { history: History::load(&paths.state), paths, current: None, document: None, pages: Vec::new(), sheets: Vec::new(), format: None, loading: false, generation: 0, load_task: None, files: Vec::new(), focus: cx.focus_handle(), page: 0, zoom: 1.0, page_image: None, image_key: None, render_error: None, status: "Read only · files stay on this computer".into() } }
     fn neighbor(&mut self, direction: isize, cx: &mut Context<Self>) {
         let Some(path) = self.current.clone() else { return; };
         let generation = self.generation;
@@ -57,6 +62,7 @@ impl Viewer {
     }
     pub fn open_path(&mut self, path: PathBuf, cx: &mut Context<Self>) {
         self.generation += 1; let generation = self.generation;
+        self.page = 0; self.page_image = None; self.image_key = None; self.render_error = None;
         self.loading = true; self.document = None; self.pages.clear(); self.sheets.clear(); self.format = None;
         self.status = "Opening document…".into(); self.current = Some(path.clone());
         let worker = cx.background_executor().spawn(async move {
@@ -104,7 +110,7 @@ impl Render for Viewer {
             .child(self.toolbar(cx))
             .child(div().flex_1().min_h_0().child(if self.loading {
                 div().p_8().child("Opening document… You can open another file while this finishes.").into_any_element()
-            } else { self.welcome(cx) }))
+            } else if !self.pages.is_empty() { self.document_page(cx) } else { self.welcome(cx) }))
             .child(div().p_3().border_t_1().border_color(rgb(0xd8d4c9)).child(self.status.clone()))
     }
 }
