@@ -5,7 +5,7 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
-const MAX_RECENT: usize = 40;
+pub(crate) const MAX_RECENT: usize = 7;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct RecentFile {

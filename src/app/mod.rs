@@ -4,7 +4,7 @@ use crate::core::services::folder;
 use crate::core::services::{history::History, paths::AppPaths};
 use gpui::{prelude::*, *};
 use gpui_component::input::{Input, InputState};
-use gpui_component::menu::DropdownMenu;
+use gpui_component::menu::{DropdownMenu, PopupMenuItem};
 use gpui_component::{
     Disableable, Sizable,
     button::{Button, ButtonVariants},
@@ -562,7 +562,7 @@ impl Render for Viewer {
                     .overflow_hidden()
                     .flex()
                     .flex_col()
-                    .child(self.menu_bar())
+                    .child(self.menu_bar(cx))
                     .when(self.current.is_some(), |content| {
                         content.child(self.toolbar(cx))
                     })
@@ -728,7 +728,15 @@ impl Viewer {
         .detach();
     }
 
-    fn menu_bar(&self) -> AnyElement {
+    fn menu_bar(&self, cx: &mut Context<Self>) -> AnyElement {
+        let viewer = cx.entity().downgrade();
+        let recent_files: Vec<_> = self
+            .history
+            .entries
+            .iter()
+            .take(crate::core::services::history::MAX_RECENT)
+            .map(|entry| entry.path.clone())
+            .collect();
         let file_focus = self.focus.clone();
         let view_focus = self.focus.clone();
         let help_focus = self.focus.clone();
@@ -759,6 +767,31 @@ impl Viewer {
                             .menu_with_disabled("Copy file path", Box::new(CopyFilePath), !has_file)
                             .separator()
                             .menu("Quit", Box::new(Quit))
+                    }),
+            )
+            .child(
+                Button::new("recent-menu")
+                    .ghost()
+                    .small()
+                    .label("Recent ▾")
+                    .dropdown_menu(move |mut menu, _, _| {
+                        if recent_files.is_empty() {
+                            return menu.label("No recent files yet");
+                        }
+                        for path in &recent_files {
+                            let name = path
+                                .file_name()
+                                .unwrap_or(path.as_os_str())
+                                .to_string_lossy()
+                                .into_owned();
+                            let path = path.clone();
+                            let viewer = viewer.clone();
+                            menu = menu.item(PopupMenuItem::new(name).on_click(move |_, _, cx| {
+                                let _ =
+                                    viewer.update(cx, |this, cx| this.open_path(path.clone(), cx));
+                            }));
+                        }
+                        menu
                     }),
             )
             .child(

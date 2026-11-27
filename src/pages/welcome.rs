@@ -69,7 +69,13 @@ impl Viewer {
                     .child("No recent files yet. Open a document to get started."),
             );
         }
-        for (index, recent) in self.history.entries.iter().enumerate() {
+        for (index, recent) in self
+            .history
+            .entries
+            .iter()
+            .take(crate::core::services::history::MAX_RECENT)
+            .enumerate()
+        {
             let path = recent.path.clone();
             let remove = path.clone();
             let name = path
