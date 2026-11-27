@@ -13,18 +13,20 @@ impl<K: Clone + Eq + Hash, V: Clone> ByteCache<K, V> {
         let value = self.entries.get(key)?.0.clone();
         self.order.retain(|k| k != key); self.order.push_back(key.clone()); Some(value)
     }
-    pub fn insert(&mut self, key: K, value: V, bytes: usize) {
-        if let Some((_, old)) = self.entries.remove(&key) { self.used -= old; }
+    pub fn insert(&mut self, key: K, value: V, bytes: usize) -> Vec<V> {
+        let mut evicted = Vec::new();
+        if let Some((value, old)) = self.entries.remove(&key) { self.used -= old; evicted.push(value); }
         self.order.retain(|k| k != &key);
-        if bytes > self.budget { return; }
+        if bytes > self.budget { return evicted; }
         while self.used + bytes > self.budget {
             if let Some(oldest) = self.order.pop_front() {
-                if let Some((_, old)) = self.entries.remove(&oldest) { self.used -= old; }
+                if let Some((value, old)) = self.entries.remove(&oldest) { self.used -= old; evicted.push(value); }
             } else { break; }
         }
         self.used += bytes; self.entries.insert(key.clone(), (value, bytes)); self.order.push_back(key);
+        evicted
     }
-    pub fn clear(&mut self) { self.entries.clear(); self.order.clear(); self.used = 0; }
+    pub fn clear(&mut self) -> Vec<V> { let values = self.entries.drain().map(|(_, (v, _))| v).collect(); self.order.clear(); self.used = 0; values }
 }
 
 #[cfg(test)] mod tests {

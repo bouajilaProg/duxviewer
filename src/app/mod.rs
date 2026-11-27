@@ -32,15 +32,17 @@ pub struct Viewer {
     focus: FocusHandle,
     pub page: usize,
     pub zoom: f32,
-    pub page_image: Option<Arc<RenderImage>>,
-    pub image_key: Option<(u64, usize, u32)>,
-    pub render_error: Option<String>,
+    pub images: crate::core::cache::ByteCache<(u64, usize, u32), Arc<RenderImage>>,
+    pub pending: std::collections::HashSet<(u64, usize, u32)>,
+    pub render_errors: std::collections::HashMap<(u64, usize, u32), String>,
+    pub page_list: ListState,
+    pub page_width: u32,
     pub fit: u8,
     pub page_input: Entity<InputState>,
 }
 impl Viewer {
-    fn new(paths: AppPaths, window: &mut Window, cx: &mut Context<Self>) -> Self { Self { history: History::load(&paths.state), paths, current: None, document: None, pages: Vec::new(), sheets: Vec::new(), format: None, loading: false, generation: 0, load_task: None, files: Vec::new(), focus: cx.focus_handle(), page: 0, zoom: 1.0, page_image: None, image_key: None, render_error: None, fit: 1, page_input: cx.new(|cx| InputState::new(window, cx).placeholder("Page #")), status: "Read only · files stay on this computer".into() } }
-    pub fn move_page(&mut self, delta: isize, cx: &mut Context<Self>) { if let Some(page) = self.page.checked_add_signed(delta).filter(|p| *p < self.pages.len()) { self.page = page; cx.notify(); } }
+    fn new(paths: AppPaths, window: &mut Window, cx: &mut Context<Self>) -> Self { Self { history: History::load(&paths.state), paths, current: None, document: None, pages: Vec::new(), sheets: Vec::new(), format: None, loading: false, generation: 0, load_task: None, files: Vec::new(), focus: cx.focus_handle(), page: 0, zoom: 1.0, images: crate::core::cache::ByteCache::new(96 * 1024 * 1024), pending: Default::default(), render_errors: Default::default(), page_list: ListState::new(0, ListAlignment::Top, px(300.)), page_width: 0, fit: 1, page_input: cx.new(|cx| InputState::new(window, cx).placeholder("Page #")), status: "Read only · files stay on this computer".into() } }
+    pub fn move_page(&mut self, delta: isize, cx: &mut Context<Self>) { if let Some(page) = self.page.checked_add_signed(delta).filter(|p| *p < self.pages.len()) { self.page = page; self.page_list.scroll_to_reveal_item(page); cx.notify(); } }
     pub fn zoom_by(&mut self, factor: f32, cx: &mut Context<Self>) { self.fit = 0; self.zoom = (self.zoom * factor).clamp(0.25, 3.0); cx.notify(); }
     fn reading_controls(&self, cx: &mut Context<Self>) -> AnyElement {
         div().flex().flex_wrap().items_center().gap_2().p_2().bg(rgb(0xfffdf7))
@@ -50,7 +52,7 @@ impl Viewer {
             .child(div().child("Jump to page"))
             .child(div().w(px(80.)).child(Input::new(&self.page_input)))
             .child(Button::new("jump-page").label("Go").on_click(cx.listener(|this, _, _, cx| {
-                match this.page_input.read(cx).value().parse::<usize>() { Ok(page) if page > 0 && page <= this.pages.len() => this.page = page - 1, _ => this.status = format!("Enter a page from 1 to {}", this.pages.len()) } cx.notify();
+                match this.page_input.read(cx).value().parse::<usize>() { Ok(page) if page > 0 && page <= this.pages.len() => { this.page = page - 1; this.page_list.scroll_to_reveal_item(this.page); }, _ => this.status = format!("Enter a page from 1 to {}", this.pages.len()) } cx.notify();
             })))
             .child(Button::new("zoom-out").label("Zoom −").on_click(cx.listener(|this, _, _, cx| this.zoom_by(1. / 1.25, cx))))
             .child(Button::new("zoom-in").label("Zoom +").on_click(cx.listener(|this, _, _, cx| this.zoom_by(1.25, cx))))
@@ -83,7 +85,8 @@ impl Viewer {
     }
     pub fn open_path(&mut self, path: PathBuf, cx: &mut Context<Self>) {
         self.generation += 1; let generation = self.generation;
-        self.page = 0; self.page_image = None; self.image_key = None; self.render_error = None;
+        self.page = 0; self.page_width = 0; self.pending.clear(); self.render_errors.clear();
+        for image in self.images.clear() { cx.drop_image(image, None); }
         self.loading = true; self.document = None; self.pages.clear(); self.sheets.clear(); self.format = None;
         self.status = "Opening document…".into(); self.current = Some(path.clone());
         let worker = cx.background_executor().spawn(async move {
@@ -103,6 +106,8 @@ impl Viewer {
                     Ok((document, path, files)) => {
                         this.files = files;
                         this.pages = document.pages(); this.sheets = document.sheets(); this.format = Some(document.format);
+                        this.page_list.reset(this.pages.len());
+                        this.page_list.set_scroll_handler(cx.listener(|this, event: &ListScrollEvent, _, cx| { this.page = event.visible_range.start; cx.notify(); }));
                         this.status = "Read only".into();
                         if let Err(error) = this.history.touch(&path) { tracing::warn!(%error, "History could not be saved"); }
                         this.current = Some(path); this.document = Some(Arc::new(Mutex::new(document)));
