@@ -85,6 +85,7 @@ pub struct Viewer {
     pub page_width: u32,
     pub fit: u8,
     pub page_input: Entity<InputState>,
+    page_input_page: Option<usize>,
     pub cell_input: Entity<InputState>,
     pub active_sheet: usize,
     pub row: usize,
@@ -129,6 +130,7 @@ impl Viewer {
             page_width: 0,
             fit: 1,
             page_input: cx.new(|cx| InputState::new(window, cx).placeholder("Page #")),
+            page_input_page: None,
             cell_input: cx.new(|cx| InputState::new(window, cx).placeholder("A1")),
             active_sheet: 0,
             row: 0,
@@ -198,7 +200,7 @@ impl Viewer {
         cx.notify();
     }
     fn jump_page(&mut self, cx: &mut Context<Self>) {
-        match self.page_input.read(cx).value().parse::<usize>() {
+        match self.page_input.read(cx).value().trim().parse::<usize>() {
             Ok(page) if page > 0 && page <= self.pages.len() => {
                 self.page = page - 1;
                 self.search.page_text = None;
@@ -211,7 +213,13 @@ impl Viewer {
         }
         cx.notify();
     }
-    fn reading_controls(&self, cx: &mut Context<Self>) -> AnyElement {
+    fn reading_controls(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        if self.page_input_page != Some(self.page) {
+            self.page_input.update(cx, |input, cx| {
+                input.set_value((self.page + 1).to_string(), window, cx);
+            });
+            self.page_input_page = Some(self.page);
+        }
         div()
             .flex()
             .flex_wrap()
@@ -232,7 +240,15 @@ impl Viewer {
                     .disabled(self.page == 0)
                     .on_click(cx.listener(|this, _, _, cx| this.move_page(-1, cx))),
             )
-            .child(div().child(format!("Page {} / {}", self.page + 1, self.pages.len())))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(6.))
+                    .child("Page")
+                    .child(div().w(px(56.)).child(Input::new(&self.page_input).small()))
+                    .child(format!("/ {}", self.pages.len())),
+            )
             .child(
                 Button::new("next-page")
                     .ghost()
@@ -241,14 +257,6 @@ impl Viewer {
                     .tooltip("Next page")
                     .disabled(self.page + 1 >= self.pages.len())
                     .on_click(cx.listener(|this, _, _, cx| this.move_page(1, cx))),
-            )
-            .child(div().w(px(56.)).child(Input::new(&self.page_input).small()))
-            .child(
-                Button::new("jump-page")
-                    .ghost()
-                    .small()
-                    .label("Go")
-                    .on_click(cx.listener(|this, _, _, cx| this.jump_page(cx))),
             )
             .child(
                 Button::new("zoom-out")
@@ -385,6 +393,7 @@ impl Viewer {
         self.generation += 1;
         let generation = self.generation;
         self.page = 0;
+        self.page_input_page = None;
         self.page_width = 0;
         self.pending.clear();
         self.render_errors.clear();
@@ -573,7 +582,7 @@ impl Render for Viewer {
                         d.child(self.search_bar(cx))
                     })
                     .when(!self.pages.is_empty(), |this| {
-                        this.child(self.reading_controls(cx))
+                        this.child(self.reading_controls(window, cx))
                     })
                     .child(
                         div()
