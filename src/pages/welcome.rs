@@ -17,7 +17,7 @@ impl Viewer {
                     .flex()
                     .items_center()
                     .gap_3()
-                    .child(svg().path("duck.svg").size_12())
+                    .child(crate::app::branding::duck(48.))
                     .child(div().text_3xl().child("DuxViewer")),
             )
             .child("A quiet place for your documents.")

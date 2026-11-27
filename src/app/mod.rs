@@ -10,6 +10,7 @@ use gpui_component::{
 };
 use gpui_component::{Root, Theme, ThemeMode};
 use std::sync::{Arc, Mutex};
+pub mod branding;
 mod search;
 use search::SearchUi;
 use std::{borrow::Cow, path::PathBuf};
@@ -523,7 +524,7 @@ impl Viewer {
             .bg(rgb(0xfffdf7))
             .border_b_1()
             .border_color(rgb(0xd8d4c9))
-            .child(svg().path("duck.svg").size_8())
+            .child(branding::duck(32.))
             .child(
                 Button::new("open")
                     .primary()
@@ -620,6 +621,8 @@ pub fn run(initial_path: Option<PathBuf>) {
             let bounds = Bounds::centered(None, size(px(1100.), px(800.)), cx);
             if let Err(error) = cx.open_window(
                 WindowOptions {
+                    app_id: Some("dev.duxviewer.DuxViewer".into()),
+                    window_min_size: Some(size(px(680.), px(480.))),
                     window_bounds: Some(WindowBounds::Windowed(bounds)),
                     titlebar: Some(TitlebarOptions {
                         title: Some("DuxViewer".into()),
@@ -628,6 +631,7 @@ pub fn run(initial_path: Option<PathBuf>) {
                     ..Default::default()
                 },
                 move |window, cx| {
+                    window.set_window_title("DuxViewer");
                     let viewer = cx.new(|cx| {
                         let mut viewer = Viewer::new(paths, window, cx);
                         if let Some(path) = initial_path {

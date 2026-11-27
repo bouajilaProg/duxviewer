@@ -18,12 +18,12 @@ Each card is one reviewable change with its own commit. Move a card to In progre
 
 ### Distribution and verification
 
-- [ ] **43 · Run desktop smoke checks.** Exercise every shipped control, loading/error states and rapid switching; measure representative large-file memory and first-content latency; record unavailable checks.
 - [ ] **44 · Create public GitHub repository and push.** Use `gh`, confirm public visibility and remote HEAD, and verify no private files or document fixtures were published accidentally.
 
 ## In progress
 
-None.
+- [ ] **43 · Run desktop smoke checks.** Exercise every shipped control, loading/error states and rapid switching; measure representative large-file memory and first-content latency; record unavailable checks.
+
 
 
 
@@ -104,6 +104,8 @@ None.
 
 
 ## Done
+
+- [x] **43a · Fix duck rendering and window identity:** render the colored duck as an SVG image, set desktop app ID/title and a minimum window size; compile check passed.
 
 - [x] **42 · Verify document integrity and errors.** Source hashes stay unchanged; corrupt/empty/encrypted fixtures return controlled errors; record actual results.
 - [x] **41 · Add CI checks.** Formatting, tests, lint and build run with documented dependencies; engine-backed tests explicitly provision their engine.
