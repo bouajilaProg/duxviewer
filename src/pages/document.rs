@@ -8,7 +8,8 @@ impl Viewer {
         let Some(size) = self.pages.get(self.page).cloned() else {
             return div().p_8().child("No pages to display.").into_any_element();
         };
-        let available_width = (f32::from(window.viewport_size().width) - 64.).max(160.);
+        let content_width = f32::from(window.viewport_size().width).max(160.);
+        let available_width = (content_width - 48.).max(112.);
         let viewport_height = f32::from(self.page_list.viewport_bounds().size.height);
         let available_height = if viewport_height > 0. {
             viewport_height - 64.
@@ -35,13 +36,12 @@ impl Viewer {
             self.page_list.clone(),
             cx.processor(|this, index, window, cx| this.page_item(index, window, cx)),
         )
-        .w(px(
-            (width as f32 + 48.).max(f32::from(window.viewport_size().width))
-        ))
+        .w(px((width as f32 + 48.).max(content_width)))
         .h_full();
         div()
             .id("horizontal-pages")
             .size_full()
+            .bg(rgb(0xf3f4f5))
             .overflow_x_scroll()
             .child(pages)
             .into_any_element()

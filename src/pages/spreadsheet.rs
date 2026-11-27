@@ -4,7 +4,7 @@ use crate::{
 };
 use gpui::{prelude::*, *};
 use gpui_component::{
-    Disableable,
+    Disableable, Sizable,
     button::{Button, ButtonVariants},
     input::Input,
 };
@@ -18,19 +18,37 @@ impl Viewer {
                 .child("No worksheets to display.")
                 .into_any_element();
         };
-        let visible_columns = ((f32::from(window.viewport_size().width) - 80.) / 160.)
+        // Reserve the row-number gutter outside the data viewport.
+        let visible_columns = ((f32::from(window.viewport_size().width) - 64.) / 160.)
             .floor()
             .max(1.) as usize;
         let columns = self.column..(self.column + visible_columns).min(sheet.columns);
         self.visible_columns = columns.clone();
         let controls = div()
             .flex()
+            .flex_wrap()
+            .flex_none()
             .items_center()
-            .gap_2()
-            .p_2()
+            .gap(px(6.))
+            .px(px(16.))
+            .py(px(8.))
+            .border_b_1()
+            .border_color(rgb(0xe8e8e8))
+            .child(div().w(px(72.)).child(Input::new(&self.cell_input).small()))
+            .child(
+                Button::new("jump-cell")
+                    .ghost()
+                    .small()
+                    .label("Go to cell")
+                    .on_click(cx.listener(|this, _, _, cx| this.jump_cell(cx))),
+            )
+            .child(div().flex_1())
             .child(
                 Button::new("columns-left")
-                    .label("Earlier columns")
+                    .ghost()
+                    .small()
+                    .label("‹")
+                    .tooltip("Earlier columns")
                     .disabled(self.column == 0)
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.column = this.column.saturating_sub(visible_columns);
@@ -39,7 +57,10 @@ impl Viewer {
             )
             .child(
                 Button::new("columns-right")
-                    .label("Later columns")
+                    .ghost()
+                    .small()
+                    .label("›")
+                    .tooltip("Later columns")
                     .disabled(columns.end >= sheet.columns)
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.column =
@@ -47,7 +68,27 @@ impl Viewer {
                         cx.notify();
                     })),
             )
-            .child(format!("{} rows · {} columns", sheet.rows, sheet.columns))
+            .child(
+                div()
+                    .text_size(px(12.))
+                    .text_color(rgb(0x666666))
+                    .child(format!("{} rows · {} columns", sheet.rows, sheet.columns)),
+            )
+            .when(
+                self.format == Some(crate::core::document::Format::Csv),
+                |bar| {
+                    bar.child(
+                        Button::new("sheet-options")
+                            .ghost()
+                            .small()
+                            .label("CSV options")
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.sheet_options_visible = !this.sheet_options_visible;
+                                cx.notify();
+                            })),
+                    )
+                },
+            )
             .when(self.grid_error.is_some(), |d| {
                 d.child(
                     Button::new("retry-rows")
@@ -58,25 +99,48 @@ impl Viewer {
                         })),
                 )
             });
-        let selection = div().id("cell-contents").max_h(px(100.)).overflow_y_scroll().p_2().flex().gap_2()
-            .child(Button::new("copy-cells").label("Copy selection").disabled(self.selection.is_none()).on_click(cx.listener(|this, _, _, cx| this.copy_selection(cx))))
-            .child(self.selection.map(|(_, cell)| format!("{}{}: {}", column_label(cell.column), cell.row + 1, self.selected_text)).unwrap_or_else(|| "Select a cell to read its full contents. Shift-click extends the selection.".into()));
-        let jump = div()
+        let selection = div()
+            .id("cell-contents")
+            .flex_none()
+            .max_h(px(80.))
+            .overflow_y_scroll()
+            .px(px(16.))
+            .py(px(6.))
             .flex()
-            .gap_2()
             .items_center()
-            .p_2()
-            .child("Go to cell")
-            .child(div().w(px(100.)).child(Input::new(&self.cell_input)))
+            .gap(px(12.))
+            .border_b_1()
+            .border_color(rgb(0xe8e8e8))
+            .text_size(px(12.))
             .child(
-                Button::new("jump-cell")
-                    .label("Go")
-                    .on_click(cx.listener(|this, _, _, cx| this.jump_cell(cx))),
+                Button::new("copy-cells")
+                    .ghost()
+                    .small()
+                    .label("Copy")
+                    .disabled(self.selection.is_none())
+                    .on_click(cx.listener(|this, _, _, cx| this.copy_selection(cx))),
+            )
+            .child(
+                div().flex_1().min_w_0().child(
+                    self.selection
+                        .map(|(_, cell)| {
+                            format!(
+                                "{}{}: {}",
+                                column_label(cell.column),
+                                cell.row + 1,
+                                self.selected_text
+                            )
+                        })
+                        .unwrap_or_else(|| {
+                            "Select a cell to see its contents. Shift-click to extend.".into()
+                        }),
+                ),
             );
         let header = div()
             .flex()
             .h(px(30.))
-            .bg(rgb(0xe9e6dc))
+            .flex_none()
+            .bg(rgb(0xf3f4f5))
             .child(grid_cell("", 64.))
             .children(
                 columns
@@ -84,27 +148,37 @@ impl Viewer {
                     .map(|column| grid_cell(column_label(column), 160.)),
             );
         let rows = sheet.rows;
-        let tabs =
-            div()
-                .flex()
-                .flex_wrap()
-                .gap_2()
-                .p_2()
-                .children(self.sheets.iter().enumerate().map(|(index, sheet)| {
-                    Button::new(("sheet", index))
-                        .label(sheet.name.clone())
-                        .when(index == self.active_sheet, |b| b.primary())
-                        .on_click(cx.listener(move |this, _, _, cx| this.switch_sheet(index, cx)))
-                }));
+        let tabs = div()
+            .flex()
+            .flex_wrap()
+            .flex_none()
+            .gap(px(4.))
+            .px(px(16.))
+            .py(px(6.))
+            .border_t_1()
+            .border_color(rgb(0xe8e8e8))
+            .bg(rgb(0xfafafa))
+            .children(self.sheets.iter().enumerate().map(|(index, sheet)| {
+                Button::new(("sheet", index))
+                    .ghost()
+                    .small()
+                    .label(sheet.name.clone())
+                    .when(index == self.active_sheet, |b| b.bg(rgb(0xfff3d0)))
+                    .on_click(cx.listener(move |this, _, _, cx| this.switch_sheet(index, cx)))
+            }));
         let delimiters = div()
             .flex()
             .flex_wrap()
             .gap_2()
-            .p_2()
+            .flex_none()
+            .px(px(16.))
+            .py(px(6.))
             .child("CSV delimiter:")
             .children(crate::core::backends::csv::DELIMITERS.into_iter().map(
                 |(delimiter, label)| {
                     Button::new(("delimiter", delimiter as usize))
+                        .ghost()
+                        .small()
                         .label(label)
                         .on_click(cx.listener(move |this, _, _, cx| {
                             if let Some(path) = this.current.clone() {
@@ -113,14 +187,14 @@ impl Viewer {
                         }))
                 },
             ));
-        div().size_full().flex().flex_col().child(tabs).when(self.format == Some(crate::core::document::Format::Csv), |d| d.child(delimiters)).child(controls).child(jump).child(selection).child(header)
+        div().size_full().min_h_0().overflow_hidden().flex().flex_col().child(controls).when(self.format == Some(crate::core::document::Format::Csv) && self.sheet_options_visible, |d| d.child(delimiters)).child(selection).child(header)
             .child(if rows == 0 || sheet.columns == 0 { div().p_8().child("This sheet is empty.").into_any_element() } else {
                 uniform_list("grid", rows, cx.processor(|this, range: Range<usize>, _, cx| {
                     this.row = range.start;
                     this.request_rows(range.clone(), cx);
                     range.map(|row| {
                         let data = if this.loaded_columns == this.visible_columns { row.checked_sub(this.grid_start).and_then(|offset| this.grid_rows.get(offset)) } else { None };
-                        div().id(("row", row)).flex().h(px(30.)).bg(rgb(if row % 2 == 0 { 0xffffff } else { 0xfaf9f5 }))
+                        div().id(("row", row)).flex().h(px(30.)).bg(rgb(if row % 2 == 0 { 0xffffff } else { 0xfafafa }))
                             .child(grid_cell((row + 1).to_string(), 64.))
                             .children(this.visible_columns.clone().enumerate().map(|(offset, column)| {
                                 let cell = Cell { row, column }; let value = data.and_then(|r| r.get(offset)).cloned().unwrap_or_default();
@@ -133,7 +207,7 @@ impl Viewer {
                             }))
                     }).collect()
                 })).track_scroll(self.grid_scroll.clone()).flex_1().into_any_element()
-            }).into_any_element()
+            }).child(tabs).into_any_element()
     }
     pub fn switch_sheet(&mut self, index: usize, cx: &mut Context<Self>) {
         if index == self.active_sheet {
@@ -392,7 +466,7 @@ pub fn grid_cell(text: impl Into<SharedString>, width: f32) -> Div {
         .py_1()
         .border_b_1()
         .border_r_1()
-        .border_color(rgb(0xe0ddd4))
+        .border_color(rgb(0xe5e7eb))
         .truncate()
         .child(preview)
 }

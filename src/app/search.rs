@@ -3,7 +3,7 @@ use crate::core::document::Cell;
 use gpui::{prelude::*, *};
 use gpui_component::{
     Disableable,
-    button::Button,
+    button::{Button, ButtonVariants},
     input::{Input, InputState},
 };
 use std::sync::{
@@ -51,9 +51,20 @@ impl Viewer {
             .flex_wrap()
             .items_center()
             .gap_2()
-            .p_2()
+            .px(px(16.))
+            .py(px(8.))
+            .flex_none()
+            .bg(rgb(0xfafafa))
+            .border_b_1()
+            .border_color(rgb(0xe8e8e8))
             .child("Find text")
-            .child(div().w(px(220.)).child(Input::new(&self.search.query)))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w(px(100.))
+                    .max_w(px(220.))
+                    .child(Input::new(&self.search.query)),
+            )
             .child(
                 Button::new("find")
                     .label(if self.search.busy {
@@ -65,13 +76,17 @@ impl Viewer {
             )
             .child(
                 Button::new("previous-result")
-                    .label("Previous result")
+                    .ghost()
+                    .label("‹")
+                    .tooltip("Previous result")
                     .disabled(self.search.hits.is_empty())
                     .on_click(cx.listener(|this, _, _, cx| this.search_result(-1, cx))),
             )
             .child(
                 Button::new("next-result")
-                    .label("Next result")
+                    .ghost()
+                    .label("›")
+                    .tooltip("Next result")
                     .disabled(self.search.hits.is_empty())
                     .on_click(cx.listener(|this, _, _, cx| this.search_result(1, cx))),
             )
@@ -91,7 +106,6 @@ impl Viewer {
                     self.search.hits.len()
                 )
             })
-            .when(!self.sheets.is_empty(), |d| d.child("Search current sheet"))
             .into_any_element()
     }
     pub fn start_search(&mut self, cx: &mut Context<Self>) {

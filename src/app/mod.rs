@@ -5,7 +5,7 @@ use crate::core::services::{history::History, paths::AppPaths};
 use gpui::{prelude::*, *};
 use gpui_component::input::{Input, InputState};
 use gpui_component::{
-    Disableable,
+    Disableable, Sizable,
     button::{Button, ButtonVariants},
 };
 use gpui_component::{Root, Theme, ThemeMode};
@@ -40,7 +40,7 @@ actions!(
         NextResult,
         PreviousResult,
         Dismiss,
-        Quit
+        Quit,
     ]
 );
 impl AssetSource for Assets {
@@ -93,10 +93,14 @@ pub struct Viewer {
     pub selection: Option<(crate::core::document::Cell, crate::core::document::Cell)>,
     pub selected_text: String,
     pub search: SearchUi,
+    pub search_visible: bool,
+    pub sheet_options_visible: bool,
 }
 impl Viewer {
     fn new(paths: AppPaths, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let viewer = Self {
+            search_visible: false,
+            sheet_options_visible: false,
             history: History::load(&paths.state),
             paths,
             current: None,
@@ -203,41 +207,60 @@ impl Viewer {
             .flex()
             .flex_wrap()
             .items_center()
-            .gap_2()
-            .p_2()
-            .bg(rgb(0xfffdf7))
+            .flex_none()
+            .gap(px(6.))
+            .px(px(16.))
+            .py(px(8.))
+            .bg(rgb(0xfafafa))
+            .border_b_1()
+            .border_color(rgb(0xe8e8e8))
             .child(
                 Button::new("previous-page")
-                    .label("Previous page")
+                    .ghost()
+                    .small()
+                    .label("‹")
+                    .tooltip("Previous page")
                     .disabled(self.page == 0)
                     .on_click(cx.listener(|this, _, _, cx| this.move_page(-1, cx))),
             )
             .child(div().child(format!("Page {} / {}", self.page + 1, self.pages.len())))
             .child(
                 Button::new("next-page")
-                    .label("Next page")
+                    .ghost()
+                    .small()
+                    .label("›")
+                    .tooltip("Next page")
                     .disabled(self.page + 1 >= self.pages.len())
                     .on_click(cx.listener(|this, _, _, cx| this.move_page(1, cx))),
             )
-            .child(div().child("Jump to page"))
-            .child(div().w(px(80.)).child(Input::new(&self.page_input)))
+            .child(div().w(px(56.)).child(Input::new(&self.page_input).small()))
             .child(
                 Button::new("jump-page")
+                    .ghost()
+                    .small()
                     .label("Go")
                     .on_click(cx.listener(|this, _, _, cx| this.jump_page(cx))),
             )
             .child(
                 Button::new("zoom-out")
-                    .label("Zoom −")
+                    .ghost()
+                    .small()
+                    .label("−")
+                    .tooltip("Zoom out")
                     .on_click(cx.listener(|this, _, _, cx| this.zoom_by(1. / 1.25, cx))),
             )
             .child(
                 Button::new("zoom-in")
-                    .label("Zoom +")
+                    .ghost()
+                    .small()
+                    .label("+")
+                    .tooltip("Zoom in")
                     .on_click(cx.listener(|this, _, _, cx| this.zoom_by(1.25, cx))),
             )
             .child(
                 Button::new("fit-width")
+                    .ghost()
+                    .small()
                     .label("Fit width")
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.fit = 1;
@@ -246,6 +269,8 @@ impl Viewer {
             )
             .child(
                 Button::new("fit-page")
+                    .ghost()
+                    .small()
                     .label("Fit page")
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.fit = 2;
@@ -302,7 +327,7 @@ impl Viewer {
             }
         }));
     }
-    fn home(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn home(&mut self, cx: &mut Context<Self>) {
         self.save_position();
         self.search.cancel();
         self.pages.clear();
@@ -448,7 +473,7 @@ impl Render for Viewer {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         div()
             .size_full()
-            .bg(rgb(0xf5f3ed))
+            .bg(rgb(0xffffff))
             .text_color(rgb(0x24231f))
             .id("viewer")
             .key_context("DuxViewer")
@@ -457,9 +482,23 @@ impl Render for Viewer {
             .on_action(cx.listener(|this, _: &PreviousFile, _, cx| this.neighbor(-1, cx)))
             .on_action(cx.listener(|this, _: &NextFile, _, cx| this.neighbor(1, cx)))
             .on_action(cx.listener(|this, _: &Home, _, cx| this.home(cx)))
-            .on_action(cx.listener(|this, _: &Dismiss, window, cx| { this.search.cancel(); this.focus.focus(window); cx.notify(); }))
-            .on_action(cx.listener(|this, _: &Quit, window, _| { this.save_position(); window.remove_window(); }))
-            .on_action(cx.listener(|this, _: &Find, window, cx| this.search.query.update(cx, |input, cx| input.focus(window, cx))))
+            .on_action(cx.listener(|this, _: &Dismiss, window, cx| {
+                this.search.cancel();
+                this.search_visible = false;
+                this.focus.focus(window);
+                cx.notify();
+            }))
+            .on_action(cx.listener(|this, _: &Quit, window, _| {
+                this.save_position();
+                window.remove_window();
+            }))
+            .on_action(cx.listener(|this, _: &Find, window, cx| {
+                this.search_visible = true;
+                this.search
+                    .query
+                    .update(cx, |input, cx| input.focus(window, cx));
+                cx.notify();
+            }))
             .on_action(cx.listener(|this, _: &NextResult, _, cx| this.search_result(1, cx)))
             .on_action(cx.listener(|this, _: &PreviousResult, _, cx| this.search_result(-1, cx)))
             .on_action(cx.listener(|this, _: &PreviousPage, _, cx| this.move_page(-1, cx)))
@@ -482,41 +521,127 @@ impl Render for Viewer {
             }))
             .text_size(px(14.))
             .flex()
-            .flex_col()
-            .child(self.toolbar(cx))
-            .when(self.document.is_some(), |d| d.child(self.search_bar(cx)))
-            .when(!self.pages.is_empty(), |this| {
-                this.child(self.reading_controls(cx))
-            })
-            .child(div().flex_1().min_h_0().child(if self.loading {
+            .overflow_hidden()
+            .child(
                 div()
+                    .w_full()
+                    .flex_none()
+                    .min_w_0()
+                    .h_full()
+                    .overflow_hidden()
+                    .flex()
+                    .flex_col()
+                    .when(self.current.is_some(), |content| {
+                        content.child(self.toolbar(cx))
+                    })
+                    .when(self.document.is_some() && self.search_visible, |d| {
+                        d.child(self.search_bar(cx))
+                    })
+                    .when(!self.pages.is_empty(), |this| {
+                        this.child(self.reading_controls(cx))
+                    })
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_h_0()
+                            .min_w_0()
+                            .w_full()
+                            .overflow_hidden()
+                            .child(if self.loading {
+                                div()
                     .p_8()
                     .child("Opening document… You can open another file while this finishes.")
                     .into_any_element()
-            } else if let Some(text) = self.search.page_text.clone() {
-                let html = format!("<p>{}</p>", text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('\n', "<br>"));
-                div().id("page-text-pane").size_full().overflow_y_scroll().p_8().bg(rgb(0xffffff)).child(gpui_component::text::TextView::html("extracted-text", html, window, cx).selectable(true)).into_any_element()
-            } else if !self.pages.is_empty() {
-                self.document_page(window, cx)
-            } else if !self.sheets.is_empty() {
-                self.spreadsheet_page(window, cx)
-            } else {
-                self.welcome(window, cx)
-            }))
-            .child(
-                div()
-                    .flex().items_center().gap_2()
-                    .p_3()
-                    .border_t_1()
-                    .border_color(rgb(0xd8d4c9))
-                    .child(div().id("status-message").flex_1().min_w_0().max_h(px(100.)).overflow_y_scroll().child(self.status.clone()))
-                    .child(Button::new("open-logs").label("Logs folder").on_click(cx.listener(|this, _, _, cx| {
-                        let path = this.paths.logs.clone();
-                        let worker = cx.background_executor().spawn(async move { std::fs::create_dir_all(&path)?; open::that(path) });
-                        cx.spawn(async move |this, cx| { if let Err(error) = worker.await { let _ = this.update(cx, |this, cx| { this.status = format!("Cannot open logs folder: {error}. Use Copy log path instead."); cx.notify(); }); } }).detach();
-                    })))
-                    .child(Button::new("copy-log-path").label("Copy log path").on_click(cx.listener(|this, _, _, cx| { cx.write_to_clipboard(ClipboardItem::new_string(this.paths.logs.to_string_lossy().into_owned())); this.status = "Log directory path copied".into(); cx.notify(); })))
-                    .child(Button::new("copy-file-path").label("Copy file path").disabled(self.current.is_none()).on_click(cx.listener(|this, _, _, cx| { if let Some(path) = &this.current { cx.write_to_clipboard(ClipboardItem::new_string(path.to_string_lossy().into_owned())); this.status = "Document path copied".into(); cx.notify(); } }))),
+                            } else if let Some(text) = self.search.page_text.clone() {
+                                let html = format!(
+                                    "<p>{}</p>",
+                                    text.replace('&', "&amp;")
+                                        .replace('<', "&lt;")
+                                        .replace('>', "&gt;")
+                                        .replace('\n', "<br>")
+                                );
+                                div()
+                                    .id("page-text-pane")
+                                    .size_full()
+                                    .overflow_y_scroll()
+                                    .p_8()
+                                    .bg(rgb(0xffffff))
+                                    .child(
+                                        gpui_component::text::TextView::html(
+                                            "extracted-text",
+                                            html,
+                                            window,
+                                            cx,
+                                        )
+                                        .selectable(true),
+                                    )
+                                    .into_any_element()
+                            } else if !self.pages.is_empty() {
+                                self.document_page(window, cx)
+                            } else if !self.sheets.is_empty() {
+                                self.spreadsheet_page(window, cx)
+                            } else {
+                                self.welcome(window, cx)
+                            }),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .flex_wrap()
+                            .items_center()
+                            .gap_2()
+                            .px(px(12.))
+                            .py(px(6.))
+                            .flex_none()
+                            .text_size(px(12.))
+                            .border_t_1()
+                            .border_color(rgb(0xe8e8e8))
+                            .child(
+                                div()
+                                    .id("status-message")
+                                    .flex_1()
+                                    .min_w_0()
+                                    .max_h(px(100.))
+                                    .overflow_y_scroll()
+                                    .child(self.status.clone()),
+                            )
+                            .child(
+                                Button::new("open-logs")
+                                    .ghost()
+                                    .small()
+                                    .label("Logs folder")
+                                    .on_click(cx.listener(|this, _, _, cx| this.open_logs(cx))),
+                            )
+                            .child(
+                                Button::new("copy-log-path")
+                                    .ghost()
+                                    .small()
+                                    .label("Copy log path")
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        cx.write_to_clipboard(ClipboardItem::new_string(
+                                            this.paths.logs.to_string_lossy().into_owned(),
+                                        ));
+                                        this.status = "Log directory path copied".into();
+                                        cx.notify();
+                                    })),
+                            )
+                            .child(
+                                Button::new("copy-file-path")
+                                    .ghost()
+                                    .small()
+                                    .label("Copy file path")
+                                    .disabled(self.current.is_none())
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        if let Some(path) = &this.current {
+                                            cx.write_to_clipboard(ClipboardItem::new_string(
+                                                path.to_string_lossy().into_owned(),
+                                            ));
+                                            this.status = "Document path copied".into();
+                                            cx.notify();
+                                        }
+                                    })),
+                            ),
+                    ),
             )
     }
 }
@@ -553,6 +678,24 @@ impl Drop for Viewer {
 }
 
 impl Viewer {
+    fn open_logs(&mut self, cx: &mut Context<Self>) {
+        let path = self.paths.logs.clone();
+        let worker = cx.background_executor().spawn(async move {
+            std::fs::create_dir_all(&path)?;
+            open::that(path)
+        });
+        cx.spawn(async move |this, cx| {
+            if let Err(error) = worker.await {
+                let _ = this.update(cx, |this, cx| {
+                    this.status =
+                        format!("Cannot open logs folder: {error}. Use Copy log path instead.");
+                    cx.notify();
+                });
+            }
+        })
+        .detach();
+    }
+
     fn toolbar(&self, cx: &mut Context<Self>) -> AnyElement {
         let position = self
             .current
@@ -560,34 +703,37 @@ impl Viewer {
             .and_then(|path| self.files.iter().position(|p| p == path));
         div()
             .flex()
-            .flex_wrap()
+            .flex_none()
             .items_center()
-            .gap_2()
-            .p_3()
-            .bg(rgb(0xfffdf7))
+            .gap(px(6.))
+            .px(px(16.))
+            .py(px(10.))
+            .bg(rgb(0xffffff))
             .border_b_1()
-            .border_color(rgb(0xd8d4c9))
-            .child(branding::duck(32.))
+            .border_color(rgb(0xe8e8e8))
+            .child(branding::duck(24.))
             .child(
                 Button::new("open")
-                    .primary()
+                    .ghost()
+                    .small()
                     .label("Open")
                     .on_click(cx.listener(|this, _, _, cx| this.open_dialog(cx))),
             )
             .child(
-                Button::new("home")
-                    .label("Recent files")
-                    .on_click(cx.listener(|this, _, _, cx| this.home(cx))),
-            )
-            .child(
                 Button::new("previous-file")
-                    .label("Previous file")
+                    .ghost()
+                    .small()
+                    .label("‹")
+                    .tooltip("Previous file")
                     .disabled(position.is_none_or(|i| i == 0))
                     .on_click(cx.listener(|this, _, _, cx| this.neighbor(-1, cx))),
             )
             .child(
                 Button::new("next-file")
-                    .label("Next file")
+                    .ghost()
+                    .small()
+                    .label("›")
+                    .tooltip("Next file")
                     .disabled(position.is_none_or(|i| i + 1 >= self.files.len()))
                     .on_click(cx.listener(|this, _, _, cx| this.neighbor(1, cx))),
             )
@@ -599,6 +745,16 @@ impl Viewer {
                         .map(|p| p.to_string_lossy().to_string())
                         .unwrap_or_else(|| "DuxViewer".into()),
                 ),
+            )
+            .child(
+                Button::new("toggle-search")
+                    .ghost()
+                    .small()
+                    .label("Find")
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.search_visible = !this.search_visible;
+                        cx.notify();
+                    })),
             )
             .into_any_element()
     }
