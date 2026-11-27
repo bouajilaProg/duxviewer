@@ -47,9 +47,19 @@ impl Viewer {
             for (index, recent) in self.history.entries.iter().enumerate() {
                 let path = recent.path.clone();
                 let remove = path.clone();
+                let full_path = path.to_string_lossy().into_owned();
+                let filename = path
+                    .file_name()
+                    .unwrap_or(path.as_os_str())
+                    .to_string_lossy();
+                let short_name = if filename.chars().count() > 56 {
+                    format!("{}…", filename.chars().take(55).collect::<String>())
+                } else {
+                    filename.into_owned()
+                };
                 let label = format!(
                     "{}{}",
-                    path.display(),
+                    short_name,
                     if path.is_file() { "" } else { " (missing)" }
                 );
                 page = page.child(
@@ -57,9 +67,14 @@ impl Viewer {
                         .flex()
                         .gap_2()
                         .items_center()
-                        .child(Button::new(("recent", index)).label(label).on_click(
-                            cx.listener(move |this, _, _, cx| this.open_path(path.clone(), cx)),
-                        ))
+                        .child(
+                            Button::new(("recent", index))
+                                .label(label)
+                                .tooltip(full_path)
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.open_path(path.clone(), cx)
+                                })),
+                        )
                         .child(Button::new(("remove", index)).label("Remove").on_click(
                             cx.listener(move |this, _, _, cx| {
                                 if let Err(error) = this.history.remove(&remove) {
