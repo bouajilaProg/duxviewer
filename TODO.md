@@ -14,7 +14,6 @@ Each card is one reviewable change with its own commit. Move a card to In progre
 
 ### Document models and readers
 
-- [ ] **13 · Detect formats and define errors.** Route supported inputs; reject unsupported/corrupt files clearly; test extension/signature mismatches.
 - [ ] **14 · Define page and grid models.** Keep backend types out of page UI; define page sizes, cell coordinates, sheet metadata and reading positions.
 - [ ] **15 · Read CSV records.** Handle quotes, multiline fields, BOM and empty files; fixtures verify exact values.
 - [ ] **16 · Index large CSV files.** Record parser-safe offsets and fetch row windows without storing all cells; test seeking across multiline records.
@@ -71,8 +70,11 @@ None.
 
 
 
+
+
 ## Done
 
+- [x] **13 · Detect formats and define errors.** Route supported inputs; reject unsupported/corrupt files clearly; test extension/signature mismatches.
 - [x] **12 · Order and navigate folder files.** Natural ordering puts `file2` before `file10`; previous/next stop at boundaries; test deleted-current-file behavior.
 - [x] **11 · Scan the current folder.** Return only supported regular files, excluding subfolders; handle mixed-case extensions and unreadable directories.
 - [x] **10 · Add history removal.** Remove one entry or clear history without touching source documents; test both operations.
