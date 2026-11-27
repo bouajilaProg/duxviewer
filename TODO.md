@@ -23,6 +23,9 @@ Each card is one reviewable change with its own commit. Move a card to In progre
 ## In progress
 
 
+- [ ] **43d · Keep Word text on its rendered page:** extract laid-out glyph runs so continued paragraphs are searchable on the correct page; add a page-break regression test.
+
+
 
 
 - [ ] **43 · Run desktop smoke checks.** Exercise every shipped control, loading/error states and rapid switching; measure representative large-file memory and first-content latency; record unavailable checks.
@@ -108,6 +111,7 @@ Each card is one reviewable change with its own commit. Move a card to In progre
 
 ## Done
 
+- [x] **43e · Include uncached formulas in sheet bounds:** retain formula-only rows/columns in the grid's used range; test a formula outside the values range.
 - [x] **43c · Correct SVG color channels:** convert the brand raster explicitly to GPUI's BGRA format and verify the yellow pixels.
 - [x] **39a · Include engine license:** copy PDFium's root license in addition to its third-party notices; verified in the built package.
 

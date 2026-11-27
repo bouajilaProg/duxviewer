@@ -10,6 +10,15 @@ pub struct ExcelSheet {
     formulas: calamine::Range<String>,
 }
 impl ExcelSheet {
+    fn dimensions(&self) -> (usize, usize) {
+        self.values
+            .end()
+            .into_iter()
+            .chain(self.formulas.end())
+            .fold((0, 0), |(rows, columns), (row, column)| {
+                (rows.max(row as usize + 1), columns.max(column as usize + 1))
+            })
+    }
     pub fn rows(&self, rows: Range<usize>, columns: Range<usize>) -> Vec<Row> {
         rows.map(|row| {
             columns
@@ -58,7 +67,11 @@ impl ExcelDocument {
             .workbook
             .worksheet_formula(name)
             .context("Cannot read worksheet formulas")?;
-        Ok(ExcelSheet { values, formulas })
+        let sheet = ExcelSheet { values, formulas };
+        let (rows, columns) = sheet.dimensions();
+        self.sheets[index].rows = rows;
+        self.sheets[index].columns = columns;
+        Ok(sheet)
     }
     pub fn open(path: &Path) -> Result<Self> {
         let workbook = open_workbook_auto(path)
@@ -94,6 +107,18 @@ impl ExcelDocument {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn formulas_without_cached_values_extend_the_used_range() {
+        let values = calamine::Range::new((0, 0), (0, 0));
+        let mut formulas = calamine::Range::new((0, 0), (9, 9));
+        formulas.set_value((9, 9), "1+1".into());
+        let sheet = ExcelSheet { values, formulas };
+        assert_eq!(sheet.dimensions(), (10, 10));
+        assert_eq!(
+            sheet.rows(9..10, 9..10)[0][0],
+            "[formula result unavailable]"
+        );
+    }
     #[test]
     fn preserves_blanks_and_marks_missing_formula_results() {
         let mut values = calamine::Range::new((0, 0), (1, 2));
