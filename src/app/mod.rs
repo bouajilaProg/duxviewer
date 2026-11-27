@@ -93,6 +93,9 @@ impl Viewer {
         }).detach();
     }
     pub fn open_path(&mut self, path: PathBuf, cx: &mut Context<Self>) {
+        self.load_path(path, None, cx);
+    }
+    pub fn load_path(&mut self, path: PathBuf, delimiter: Option<u8>, cx: &mut Context<Self>) {
         self.generation += 1; let generation = self.generation;
         self.page = 0; self.page_width = 0; self.pending.clear(); self.render_errors.clear();
         self.active_sheet = 0; self.column = 0; self.row = 0; self.grid_rows.clear(); self.grid_pending = false; self.loaded_columns = 0..0; self.grid_scroll = UniformListScrollHandle::new();
@@ -102,7 +105,7 @@ impl Viewer {
         let worker = cx.background_executor().spawn(async move {
             let started = std::time::Instant::now();
             let path = path.canonicalize()?;
-            let document = OpenedDocument::open(&path, None)?;
+            let document = OpenedDocument::open(&path, delimiter)?;
             let files = folder::scan(&path).unwrap_or_else(|error| { tracing::warn!(%error, "Folder navigation unavailable"); Vec::new() });
             tracing::info!(elapsed_ms = started.elapsed().as_millis() as u64, format = ?document.format, "Document opened");
             anyhow::Ok((document, path, files))
