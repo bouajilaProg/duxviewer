@@ -24,7 +24,13 @@
 
 ![DuxViewer Demo](assets/demo.gif)
 
-> 📹 Watch the full high-definition recording: [assets/demo.mp4](assets/demo.mp4) or [assets/demo.webm](assets/demo.webm).
+> 📹 **Subtitled Video Walkthrough:** Watch the full high-definition recording with burned-in subtitles at [assets/demo.mp4](assets/demo.mp4) or [assets/demo.webm](assets/demo.webm) (captions also available in [assets/demo.srt](assets/demo.srt)).
+>
+> 📁 **Interactive Samples:** Complex multi-page test documents are available in [`examples/samples/`](examples/samples/):
+> - `annual_report.pdf` &mdash; 2-page styled technical report with benchmark tables and metrics
+> - `quarterly_model.xlsx` &mdash; Multi-sheet budget model with 100 rows, formula calculations, and KPI summary
+> - `project_charter.docx` &mdash; Word document with milestone table, typography, and bi-directional Arabic text
+> - `transactions.csv` &mdash; 200+ transactional records with varied currencies and quoted multiline notes
 
 ---
 
@@ -117,6 +123,10 @@ cargo run --locked --release
 
 # Or open a document immediately
 cargo run --locked --release -- path/to/document.pdf
+
+# Or try with the provided rich sample documents
+cargo run --locked --release -- examples/samples/annual_report.pdf
+cargo run --locked --release -- examples/samples/quarterly_model.xlsx
 ```
 
 ### 4. Build Standalone Release Package

@@ -1,0 +1,22 @@
+[Script Info]
+Title: DuxViewer Demo Subtitles
+ScriptType: v4.00+
+WrapStyle: 0
+PlayResX: 1280
+PlayResY: 800
+
+[V4+ Styles]
+Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+Style: DuxSub,DejaVu Sans,24,&H00FFFFFF,&H000000FF,&H00000000,&HA0141414,-1,0,0,0,100,100,0,0,4,2,0,2,30,30,36,1
+
+[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+Dialogue: 0,0:00:00.00,0:00:03.20,DuxSub,,0,0,0,,{\c&H00D7FF&\b1}DuxViewer{\c&HFFFFFF&\b0} · Fast, Offline Document Viewer in Rust & GPUI
+Dialogue: 0,0:00:03.20,0:00:06.50,DuxSub,,0,0,0,,{\c&H00D7FF&\b1}GPU-Accelerated Zoom (Ctrl+= / -){\c&HFFFFFF&\b0} · Smooth 144Hz continuous canvas
+Dialogue: 0,0:00:06.50,0:00:09.50,DuxSub,,0,0,0,,{\c&H00D7FF&\b1}Multi-Page PDF Engine{\c&HFFFFFF&\b0} · Continuous scrolling & direct page jumping
+Dialogue: 0,0:00:09.50,0:00:13.50,DuxSub,,0,0,0,,{\c&H00D7FF&\b1}Interactive Find (Ctrl+F){\c&HFFFFFF&\b0} · Yellow highlight rectangles on rendered canvas
+Dialogue: 0,0:00:13.50,0:00:17.50,DuxSub,,0,0,0,,{\c&H00D7FF&\b1}Folder Navigation (Alt+Right){\c&HFFFFFF&\b0} · Seamless switch to Excel spreadsheet
+Dialogue: 0,0:00:17.50,0:00:21.00,DuxSub,,0,0,0,,{\c&H00D7FF&\b1}Spreadsheet Virtual Grid{\c&HFFFFFF&\b0} · 100+ rows, formula results & cell ranges
+Dialogue: 0,0:00:21.00,0:00:24.50,DuxSub,,0,0,0,,{\c&H00D7FF&\b1}Word Typography & RTL{\c&HFFFFFF&\b0} · Rich tables & bi-directional Arabic text
+Dialogue: 0,0:00:24.50,0:00:27.50,DuxSub,,0,0,0,,{\c&H00D7FF&\b1}CSV Virtual Streamer{\c&HFFFFFF&\b0} · 200+ transaction records & auto delimiters
+Dialogue: 0,0:00:27.50,0:00:30.50,DuxSub,,0,0,0,,{\c&H00D7FF&\b1}Recent Files History (Ctrl+H){\c&HFFFFFF&\b0} · Instant reading position restore

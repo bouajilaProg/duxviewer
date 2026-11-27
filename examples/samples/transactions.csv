@@ -1,0 +1,201 @@
+Transaction ID,Customer Name,Region,Category,Amount USD,Transaction Date,Notes
+TXN-000001,Customer 1,EMEA,Support Subscription,537.50,2026-02-02,Direct settlement
+TXN-000002,Customer 2,APAC,Cloud Gateway,575.00,2026-03-03,Direct settlement
+TXN-000003,Customer 3,LATAM,Professional Services,612.50,2026-04-04,"Standard tier invoice for ""Professional Services""; delivery confirmed."
+TXN-000004,Customer 4,North America,Enterprise License,650.00,2026-05-05,Direct settlement
+TXN-000005,Customer 5,EMEA,Support Subscription,687.50,2026-06-06,Direct settlement
+TXN-000006,Customer 6,APAC,Cloud Gateway,725.00,2026-07-07,"Standard tier invoice for ""Cloud Gateway""; delivery confirmed."
+TXN-000007,Customer 7,LATAM,Professional Services,762.50,2026-08-08,Direct settlement
+TXN-000008,Customer 8,North America,Enterprise License,800.00,2026-09-09,Direct settlement
+TXN-000009,Customer 9,EMEA,Support Subscription,837.50,2026-10-10,"Standard tier invoice for ""Support Subscription""; delivery confirmed."
+TXN-000010,Customer 10,APAC,Cloud Gateway,875.00,2026-11-11,Direct settlement
+TXN-000011,Customer 11,LATAM,Professional Services,912.50,2026-12-12,Direct settlement
+TXN-000012,Customer 12,North America,Enterprise License,950.00,2026-01-13,"Standard tier invoice for ""Enterprise License""; delivery confirmed."
+TXN-000013,Customer 13,EMEA,Support Subscription,987.50,2026-02-14,Direct settlement
+TXN-000014,Customer 14,APAC,Cloud Gateway,1025.00,2026-03-15,Direct settlement
+TXN-000015,Customer 15,LATAM,Professional Services,1062.50,2026-04-16,"Standard tier invoice for ""Professional Services""; delivery confirmed."
+TXN-000016,Customer 16,North America,Enterprise License,1100.00,2026-05-17,Direct settlement
+TXN-000017,Customer 17,EMEA,Support Subscription,1137.50,2026-06-18,Direct settlement
+TXN-000018,Customer 18,APAC,Cloud Gateway,1175.00,2026-07-19,"Standard tier invoice for ""Cloud Gateway""; delivery confirmed."
+TXN-000019,Customer 19,LATAM,Professional Services,1212.50,2026-08-20,Direct settlement
+TXN-000020,Customer 20,North America,Enterprise License,1250.00,2026-09-21,Direct settlement
+TXN-000021,Customer 21,EMEA,Support Subscription,1287.50,2026-10-22,"Standard tier invoice for ""Support Subscription""; delivery confirmed."
+TXN-000022,Customer 22,APAC,Cloud Gateway,1325.00,2026-11-23,Direct settlement
+TXN-000023,Customer 23,LATAM,Professional Services,1362.50,2026-12-24,Direct settlement
+TXN-000024,Customer 24,North America,Enterprise License,1400.00,2026-01-25,"Standard tier invoice for ""Enterprise License""; delivery confirmed."
+TXN-000025,Customer 25,EMEA,Support Subscription,1437.50,2026-02-26,Direct settlement
+TXN-000026,Customer 26,APAC,Cloud Gateway,1475.00,2026-03-27,Direct settlement
+TXN-000027,Customer 27,LATAM,Professional Services,1512.50,2026-04-28,"Standard tier invoice for ""Professional Services""; delivery confirmed."
+TXN-000028,Customer 28,North America,Enterprise License,1550.00,2026-05-01,Direct settlement
+TXN-000029,Customer 29,EMEA,Support Subscription,1587.50,2026-06-02,Direct settlement
+TXN-000030,Customer 30,APAC,Cloud Gateway,1625.00,2026-07-03,"Standard tier invoice for ""Cloud Gateway""; delivery confirmed."
+TXN-000031,Customer 31,LATAM,Professional Services,1662.50,2026-08-04,Direct settlement
+TXN-000032,Customer 32,North America,Enterprise License,1700.00,2026-09-05,Direct settlement
+TXN-000033,Customer 33,EMEA,Support Subscription,1737.50,2026-10-06,"Standard tier invoice for ""Support Subscription""; delivery confirmed."
+TXN-000034,Customer 34,APAC,Cloud Gateway,1775.00,2026-11-07,Direct settlement
+TXN-000035,Customer 35,LATAM,Professional Services,1812.50,2026-12-08,Direct settlement
+TXN-000036,Customer 36,North America,Enterprise License,1850.00,2026-01-09,"Standard tier invoice for ""Enterprise License""; delivery confirmed."
+TXN-000037,Customer 37,EMEA,Support Subscription,1887.50,2026-02-10,Direct settlement
+TXN-000038,Customer 38,APAC,Cloud Gateway,1925.00,2026-03-11,Direct settlement
+TXN-000039,Customer 39,LATAM,Professional Services,1962.50,2026-04-12,"Standard tier invoice for ""Professional Services""; delivery confirmed."
+TXN-000040,Customer 40,North America,Enterprise License,2000.00,2026-05-13,Direct settlement
+TXN-000041,Customer 41,EMEA,Support Subscription,2037.50,2026-06-14,Direct settlement
+TXN-000042,Customer 42,APAC,Cloud Gateway,2075.00,2026-07-15,"Standard tier invoice for ""Cloud Gateway""; delivery confirmed."
+TXN-000043,Customer 43,LATAM,Professional Services,2112.50,2026-08-16,Direct settlement
+TXN-000044,Customer 44,North America,Enterprise License,2150.00,2026-09-17,Direct settlement
+TXN-000045,Customer 45,EMEA,Support Subscription,2187.50,2026-10-18,"Standard tier invoice for ""Support Subscription""; delivery confirmed."
+TXN-000046,Customer 46,APAC,Cloud Gateway,2225.00,2026-11-19,Direct settlement
+TXN-000047,Customer 47,LATAM,Professional Services,2262.50,2026-12-20,Direct settlement
+TXN-000048,Customer 48,North America,Enterprise License,2300.00,2026-01-21,"Standard tier invoice for ""Enterprise License""; delivery confirmed."
+TXN-000049,Customer 49,EMEA,Support Subscription,2337.50,2026-02-22,Direct settlement
+TXN-000050,Customer 50,APAC,Cloud Gateway,2375.00,2026-03-23,Direct settlement
+TXN-000051,Customer 51,LATAM,Professional Services,2412.50,2026-04-24,"Standard tier invoice for ""Professional Services""; delivery confirmed."
+TXN-000052,Customer 52,North America,Enterprise License,2450.00,2026-05-25,Direct settlement
+TXN-000053,Customer 53,EMEA,Support Subscription,2487.50,2026-06-26,Direct settlement
+TXN-000054,Customer 54,APAC,Cloud Gateway,2525.00,2026-07-27,"Standard tier invoice for ""Cloud Gateway""; delivery confirmed."
+TXN-000055,Customer 55,LATAM,Professional Services,2562.50,2026-08-28,Direct settlement
+TXN-000056,Customer 56,North America,Enterprise License,2600.00,2026-09-01,Direct settlement
+TXN-000057,Customer 57,EMEA,Support Subscription,2637.50,2026-10-02,"Standard tier invoice for ""Support Subscription""; delivery confirmed."
+TXN-000058,Customer 58,APAC,Cloud Gateway,2675.00,2026-11-03,Direct settlement
+TXN-000059,Customer 59,LATAM,Professional Services,2712.50,2026-12-04,Direct settlement
+TXN-000060,Customer 60,North America,Enterprise License,2750.00,2026-01-05,"Standard tier invoice for ""Enterprise License""; delivery confirmed."
+TXN-000061,Customer 61,EMEA,Support Subscription,2787.50,2026-02-06,Direct settlement
+TXN-000062,Customer 62,APAC,Cloud Gateway,2825.00,2026-03-07,Direct settlement
+TXN-000063,Customer 63,LATAM,Professional Services,2862.50,2026-04-08,"Standard tier invoice for ""Professional Services""; delivery confirmed."
+TXN-000064,Customer 64,North America,Enterprise License,2900.00,2026-05-09,Direct settlement
+TXN-000065,Customer 65,EMEA,Support Subscription,2937.50,2026-06-10,Direct settlement
+TXN-000066,Customer 66,APAC,Cloud Gateway,2975.00,2026-07-11,"Standard tier invoice for ""Cloud Gateway""; delivery confirmed."
+TXN-000067,Customer 67,LATAM,Professional Services,3012.50,2026-08-12,Direct settlement
+TXN-000068,Customer 68,North America,Enterprise License,3050.00,2026-09-13,Direct settlement
+TXN-000069,Customer 69,EMEA,Support Subscription,3087.50,2026-10-14,"Standard tier invoice for ""Support Subscription""; delivery confirmed."
+TXN-000070,Customer 70,APAC,Cloud Gateway,3125.00,2026-11-15,Direct settlement
+TXN-000071,Customer 71,LATAM,Professional Services,3162.50,2026-12-16,Direct settlement
+TXN-000072,Customer 72,North America,Enterprise License,3200.00,2026-01-17,"Standard tier invoice for ""Enterprise License""; delivery confirmed."
+TXN-000073,Customer 73,EMEA,Support Subscription,3237.50,2026-02-18,Direct settlement
+TXN-000074,Customer 74,APAC,Cloud Gateway,3275.00,2026-03-19,Direct settlement
+TXN-000075,Customer 75,LATAM,Professional Services,3312.50,2026-04-20,"Standard tier invoice for ""Professional Services""; delivery confirmed."
+TXN-000076,Customer 76,North America,Enterprise License,3350.00,2026-05-21,Direct settlement
+TXN-000077,Customer 77,EMEA,Support Subscription,3387.50,2026-06-22,Direct settlement
+TXN-000078,Customer 78,APAC,Cloud Gateway,3425.00,2026-07-23,"Standard tier invoice for ""Cloud Gateway""; delivery confirmed."
+TXN-000079,Customer 79,LATAM,Professional Services,3462.50,2026-08-24,Direct settlement
+TXN-000080,Customer 80,North America,Enterprise License,3500.00,2026-09-25,Direct settlement
+TXN-000081,Customer 81,EMEA,Support Subscription,3537.50,2026-10-26,"Standard tier invoice for ""Support Subscription""; delivery confirmed."
+TXN-000082,Customer 82,APAC,Cloud Gateway,3575.00,2026-11-27,Direct settlement
+TXN-000083,Customer 83,LATAM,Professional Services,3612.50,2026-12-28,Direct settlement
+TXN-000084,Customer 84,North America,Enterprise License,3650.00,2026-01-01,"Standard tier invoice for ""Enterprise License""; delivery confirmed."
+TXN-000085,Customer 85,EMEA,Support Subscription,3687.50,2026-02-02,Direct settlement
+TXN-000086,Customer 86,APAC,Cloud Gateway,3725.00,2026-03-03,Direct settlement
+TXN-000087,Customer 87,LATAM,Professional Services,3762.50,2026-04-04,"Standard tier invoice for ""Professional Services""; delivery confirmed."
+TXN-000088,Customer 88,North America,Enterprise License,3800.00,2026-05-05,Direct settlement
+TXN-000089,Customer 89,EMEA,Support Subscription,3837.50,2026-06-06,Direct settlement
+TXN-000090,Customer 90,APAC,Cloud Gateway,3875.00,2026-07-07,"Standard tier invoice for ""Cloud Gateway""; delivery confirmed."
+TXN-000091,Customer 91,LATAM,Professional Services,3912.50,2026-08-08,Direct settlement
+TXN-000092,Customer 92,North America,Enterprise License,3950.00,2026-09-09,Direct settlement
+TXN-000093,Customer 93,EMEA,Support Subscription,3987.50,2026-10-10,"Standard tier invoice for ""Support Subscription""; delivery confirmed."
+TXN-000094,Customer 94,APAC,Cloud Gateway,4025.00,2026-11-11,Direct settlement
+TXN-000095,Customer 95,LATAM,Professional Services,4062.50,2026-12-12,Direct settlement
+TXN-000096,Customer 96,North America,Enterprise License,4100.00,2026-01-13,"Standard tier invoice for ""Enterprise License""; delivery confirmed."
+TXN-000097,Customer 97,EMEA,Support Subscription,4137.50,2026-02-14,Direct settlement
+TXN-000098,Customer 98,APAC,Cloud Gateway,4175.00,2026-03-15,Direct settlement
+TXN-000099,Customer 99,LATAM,Professional Services,4212.50,2026-04-16,"Standard tier invoice for ""Professional Services""; delivery confirmed."
+TXN-000100,Customer 100,North America,Enterprise License,4250.00,2026-05-17,Direct settlement
+TXN-000101,Customer 101,EMEA,Support Subscription,4287.50,2026-06-18,Direct settlement
+TXN-000102,Customer 102,APAC,Cloud Gateway,4325.00,2026-07-19,"Standard tier invoice for ""Cloud Gateway""; delivery confirmed."
+TXN-000103,Customer 103,LATAM,Professional Services,4362.50,2026-08-20,Direct settlement
+TXN-000104,Customer 104,North America,Enterprise License,4400.00,2026-09-21,Direct settlement
+TXN-000105,Customer 105,EMEA,Support Subscription,4437.50,2026-10-22,"Standard tier invoice for ""Support Subscription""; delivery confirmed."
+TXN-000106,Customer 106,APAC,Cloud Gateway,4475.00,2026-11-23,Direct settlement
+TXN-000107,Customer 107,LATAM,Professional Services,4512.50,2026-12-24,Direct settlement
+TXN-000108,Customer 108,North America,Enterprise License,4550.00,2026-01-25,"Standard tier invoice for ""Enterprise License""; delivery confirmed."
+TXN-000109,Customer 109,EMEA,Support Subscription,4587.50,2026-02-26,Direct settlement
+TXN-000110,Customer 110,APAC,Cloud Gateway,4625.00,2026-03-27,Direct settlement
+TXN-000111,Customer 111,LATAM,Professional Services,4662.50,2026-04-28,"Standard tier invoice for ""Professional Services""; delivery confirmed."
+TXN-000112,Customer 112,North America,Enterprise License,4700.00,2026-05-01,Direct settlement
+TXN-000113,Customer 113,EMEA,Support Subscription,4737.50,2026-06-02,Direct settlement
+TXN-000114,Customer 114,APAC,Cloud Gateway,4775.00,2026-07-03,"Standard tier invoice for ""Cloud Gateway""; delivery confirmed."
+TXN-000115,Customer 115,LATAM,Professional Services,4812.50,2026-08-04,Direct settlement
+TXN-000116,Customer 116,North America,Enterprise License,4850.00,2026-09-05,Direct settlement
+TXN-000117,Customer 117,EMEA,Support Subscription,4887.50,2026-10-06,"Standard tier invoice for ""Support Subscription""; delivery confirmed."
+TXN-000118,Customer 118,APAC,Cloud Gateway,4925.00,2026-11-07,Direct settlement
+TXN-000119,Customer 119,LATAM,Professional Services,4962.50,2026-12-08,Direct settlement
+TXN-000120,Customer 120,North America,Enterprise License,5000.00,2026-01-09,"Standard tier invoice for ""Enterprise License""; delivery confirmed."
+TXN-000121,Customer 121,EMEA,Support Subscription,5037.50,2026-02-10,Direct settlement
+TXN-000122,Customer 122,APAC,Cloud Gateway,5075.00,2026-03-11,Direct settlement
+TXN-000123,Customer 123,LATAM,Professional Services,5112.50,2026-04-12,"Standard tier invoice for ""Professional Services""; delivery confirmed."
+TXN-000124,Customer 124,North America,Enterprise License,5150.00,2026-05-13,Direct settlement
+TXN-000125,Customer 125,EMEA,Support Subscription,5187.50,2026-06-14,Direct settlement
+TXN-000126,Customer 126,APAC,Cloud Gateway,5225.00,2026-07-15,"Standard tier invoice for ""Cloud Gateway""; delivery confirmed."
+TXN-000127,Customer 127,LATAM,Professional Services,5262.50,2026-08-16,Direct settlement
+TXN-000128,Customer 128,North America,Enterprise License,5300.00,2026-09-17,Direct settlement
+TXN-000129,Customer 129,EMEA,Support Subscription,5337.50,2026-10-18,"Standard tier invoice for ""Support Subscription""; delivery confirmed."
+TXN-000130,Customer 130,APAC,Cloud Gateway,5375.00,2026-11-19,Direct settlement
+TXN-000131,Customer 131,LATAM,Professional Services,5412.50,2026-12-20,Direct settlement
+TXN-000132,Customer 132,North America,Enterprise License,5450.00,2026-01-21,"Standard tier invoice for ""Enterprise License""; delivery confirmed."
+TXN-000133,Customer 133,EMEA,Support Subscription,5487.50,2026-02-22,Direct settlement
+TXN-000134,Customer 134,APAC,Cloud Gateway,5525.00,2026-03-23,Direct settlement
+TXN-000135,Customer 135,LATAM,Professional Services,5562.50,2026-04-24,"Standard tier invoice for ""Professional Services""; delivery confirmed."
+TXN-000136,Customer 136,North America,Enterprise License,5600.00,2026-05-25,Direct settlement
+TXN-000137,Customer 137,EMEA,Support Subscription,5637.50,2026-06-26,Direct settlement
+TXN-000138,Customer 138,APAC,Cloud Gateway,5675.00,2026-07-27,"Standard tier invoice for ""Cloud Gateway""; delivery confirmed."
+TXN-000139,Customer 139,LATAM,Professional Services,5712.50,2026-08-28,Direct settlement
+TXN-000140,Customer 140,North America,Enterprise License,5750.00,2026-09-01,Direct settlement
+TXN-000141,Customer 141,EMEA,Support Subscription,5787.50,2026-10-02,"Standard tier invoice for ""Support Subscription""; delivery confirmed."
+TXN-000142,Customer 142,APAC,Cloud Gateway,5825.00,2026-11-03,Direct settlement
+TXN-000143,Customer 143,LATAM,Professional Services,5862.50,2026-12-04,Direct settlement
+TXN-000144,Customer 144,North America,Enterprise License,5900.00,2026-01-05,"Standard tier invoice for ""Enterprise License""; delivery confirmed."
+TXN-000145,Customer 145,EMEA,Support Subscription,5937.50,2026-02-06,Direct settlement
+TXN-000146,Customer 146,APAC,Cloud Gateway,5975.00,2026-03-07,Direct settlement
+TXN-000147,Customer 147,LATAM,Professional Services,6012.50,2026-04-08,"Standard tier invoice for ""Professional Services""; delivery confirmed."
+TXN-000148,Customer 148,North America,Enterprise License,6050.00,2026-05-09,Direct settlement
+TXN-000149,Customer 149,EMEA,Support Subscription,6087.50,2026-06-10,Direct settlement
+TXN-000150,Customer 150,APAC,Cloud Gateway,6125.00,2026-07-11,"Standard tier invoice for ""Cloud Gateway""; delivery confirmed."
+TXN-000151,Customer 151,LATAM,Professional Services,6162.50,2026-08-12,Direct settlement
+TXN-000152,Customer 152,North America,Enterprise License,6200.00,2026-09-13,Direct settlement
+TXN-000153,Customer 153,EMEA,Support Subscription,6237.50,2026-10-14,"Standard tier invoice for ""Support Subscription""; delivery confirmed."
+TXN-000154,Customer 154,APAC,Cloud Gateway,6275.00,2026-11-15,Direct settlement
+TXN-000155,Customer 155,LATAM,Professional Services,6312.50,2026-12-16,Direct settlement
+TXN-000156,Customer 156,North America,Enterprise License,6350.00,2026-01-17,"Standard tier invoice for ""Enterprise License""; delivery confirmed."
+TXN-000157,Customer 157,EMEA,Support Subscription,6387.50,2026-02-18,Direct settlement
+TXN-000158,Customer 158,APAC,Cloud Gateway,6425.00,2026-03-19,Direct settlement
+TXN-000159,Customer 159,LATAM,Professional Services,6462.50,2026-04-20,"Standard tier invoice for ""Professional Services""; delivery confirmed."
+TXN-000160,Customer 160,North America,Enterprise License,6500.00,2026-05-21,Direct settlement
+TXN-000161,Customer 161,EMEA,Support Subscription,6537.50,2026-06-22,Direct settlement
+TXN-000162,Customer 162,APAC,Cloud Gateway,6575.00,2026-07-23,"Standard tier invoice for ""Cloud Gateway""; delivery confirmed."
+TXN-000163,Customer 163,LATAM,Professional Services,6612.50,2026-08-24,Direct settlement
+TXN-000164,Customer 164,North America,Enterprise License,6650.00,2026-09-25,Direct settlement
+TXN-000165,Customer 165,EMEA,Support Subscription,6687.50,2026-10-26,"Standard tier invoice for ""Support Subscription""; delivery confirmed."
+TXN-000166,Customer 166,APAC,Cloud Gateway,6725.00,2026-11-27,Direct settlement
+TXN-000167,Customer 167,LATAM,Professional Services,6762.50,2026-12-28,Direct settlement
+TXN-000168,Customer 168,North America,Enterprise License,6800.00,2026-01-01,"Standard tier invoice for ""Enterprise License""; delivery confirmed."
+TXN-000169,Customer 169,EMEA,Support Subscription,6837.50,2026-02-02,Direct settlement
+TXN-000170,Customer 170,APAC,Cloud Gateway,6875.00,2026-03-03,Direct settlement
+TXN-000171,Customer 171,LATAM,Professional Services,6912.50,2026-04-04,"Standard tier invoice for ""Professional Services""; delivery confirmed."
+TXN-000172,Customer 172,North America,Enterprise License,6950.00,2026-05-05,Direct settlement
+TXN-000173,Customer 173,EMEA,Support Subscription,6987.50,2026-06-06,Direct settlement
+TXN-000174,Customer 174,APAC,Cloud Gateway,7025.00,2026-07-07,"Standard tier invoice for ""Cloud Gateway""; delivery confirmed."
+TXN-000175,Customer 175,LATAM,Professional Services,7062.50,2026-08-08,Direct settlement
+TXN-000176,Customer 176,North America,Enterprise License,7100.00,2026-09-09,Direct settlement
+TXN-000177,Customer 177,EMEA,Support Subscription,7137.50,2026-10-10,"Standard tier invoice for ""Support Subscription""; delivery confirmed."
+TXN-000178,Customer 178,APAC,Cloud Gateway,7175.00,2026-11-11,Direct settlement
+TXN-000179,Customer 179,LATAM,Professional Services,7212.50,2026-12-12,Direct settlement
+TXN-000180,Customer 180,North America,Enterprise License,7250.00,2026-01-13,"Standard tier invoice for ""Enterprise License""; delivery confirmed."
+TXN-000181,Customer 181,EMEA,Support Subscription,7287.50,2026-02-14,Direct settlement
+TXN-000182,Customer 182,APAC,Cloud Gateway,7325.00,2026-03-15,Direct settlement
+TXN-000183,Customer 183,LATAM,Professional Services,7362.50,2026-04-16,"Standard tier invoice for ""Professional Services""; delivery confirmed."
+TXN-000184,Customer 184,North America,Enterprise License,7400.00,2026-05-17,Direct settlement
+TXN-000185,Customer 185,EMEA,Support Subscription,7437.50,2026-06-18,Direct settlement
+TXN-000186,Customer 186,APAC,Cloud Gateway,7475.00,2026-07-19,"Standard tier invoice for ""Cloud Gateway""; delivery confirmed."
+TXN-000187,Customer 187,LATAM,Professional Services,7512.50,2026-08-20,Direct settlement
+TXN-000188,Customer 188,North America,Enterprise License,7550.00,2026-09-21,Direct settlement
+TXN-000189,Customer 189,EMEA,Support Subscription,7587.50,2026-10-22,"Standard tier invoice for ""Support Subscription""; delivery confirmed."
+TXN-000190,Customer 190,APAC,Cloud Gateway,7625.00,2026-11-23,Direct settlement
+TXN-000191,Customer 191,LATAM,Professional Services,7662.50,2026-12-24,Direct settlement
+TXN-000192,Customer 192,North America,Enterprise License,7700.00,2026-01-25,"Standard tier invoice for ""Enterprise License""; delivery confirmed."
+TXN-000193,Customer 193,EMEA,Support Subscription,7737.50,2026-02-26,Direct settlement
+TXN-000194,Customer 194,APAC,Cloud Gateway,7775.00,2026-03-27,Direct settlement
+TXN-000195,Customer 195,LATAM,Professional Services,7812.50,2026-04-28,"Standard tier invoice for ""Professional Services""; delivery confirmed."
+TXN-000196,Customer 196,North America,Enterprise License,7850.00,2026-05-01,Direct settlement
+TXN-000197,Customer 197,EMEA,Support Subscription,7887.50,2026-06-02,Direct settlement
+TXN-000198,Customer 198,APAC,Cloud Gateway,7925.00,2026-07-03,"Standard tier invoice for ""Cloud Gateway""; delivery confirmed."
+TXN-000199,Customer 199,LATAM,Professional Services,7962.50,2026-08-04,Direct settlement
+TXN-000200,Customer 200,North America,Enterprise License,8000.00,2026-09-05,Direct settlement
