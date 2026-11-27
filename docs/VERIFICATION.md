@@ -1,11 +1,39 @@
 # Verification record
 
-Implementation checks are in progress. This file records executed checks, their results and practical limits; it is not a claim of Office-equivalent fidelity.
+Local verification on 2026-11-27. This records executed checks and practical limits, not Office-equivalent fidelity.
 
 Engine probes so far: PDFium opened a generated PDF and rendered at 600px wide; docboss rendered an upstream rich DOCX at 596 × 842 with zero raster diagnostics. Calamine opened upstream XLS and XLSX fixtures. Unit tests cover CSV quotes/multiline/BOM, sparse CSV seeks, delimiter overrides, history, folder ordering, invalid headers, Excel missing formula results and cache eviction.
 
-`cargo test --locked`: 16 passed, 4 explicitly ignored engine/fixture checks. The synthetic Office/CSV integration test compares source bytes before/after opening, reading and rendering. It checks saved Excel formula values, date conversion, missing formula results, an empty sheet, two-page Word layout, and CSV values. Corrupt Office packages and invalid page geometry return controlled errors. Raster requests are capped at roughly 16 million pixels and 16,384px per side.
+`cargo test --locked`: **20 passed**, 4 explicitly ignored engine/fixture checks. With bundled PDFium and explicit upstream fixture paths, `cargo test --locked -- --include-ignored`: **24 passed, none ignored**. The synthetic Office/CSV integration test compares source bytes before/after opening, reading and rendering. It checks saved Excel formula values, date conversion, missing formula results, an empty sheet, two-page Word layout, and CSV values. Corrupt Office packages and invalid page geometry return controlled errors. Raster requests are capped at roughly 16 million pixels and 16,384px per side. Regression checks cover yellow BGRA branding, Word text after page breaks, and formula-only sheet bounds.
 
 Explicit engine checks passed: bundled PDFium render; synthetic PDF text/render/source integrity and concurrent document ownership; upstream Calamine XLS/XLSX; upstream docboss Word 95 table rendering. An encrypted DOCX returned exit status 1 with a password-required diagnostic, without a crash. External fixtures stayed in temporary directories and are not published.
 
-Formatting and `cargo clippy --locked --all-targets -- -D warnings` pass. Desktop interaction and final package verification are still in progress.
+Formatting, `cargo clippy --locked --all-targets -- -D warnings`, debug build and optimized release build pass. The release executable and packaged executable have matching hashes. The archive checksum validates, the package contains its linked docs/assets and engine notices, and its PDF backend opens/renders from `/tmp` using the app-relative engine, without a development-library override.
+
+## Desktop checks
+
+The actual Linux Wayland/Hyprland application was exercised with native mouse/keyboard events, cropped app screenshots and clipboard inspection. Synthetic inputs and an isolated XDG state directory were used.
+
+| Control / state | Observed result |
+| --- | --- |
+| Open picker, select Word file | Native portal opens; selected DOCX loads and renders. |
+| Cancel picker | Existing document/sheet stays open. |
+| Recent files, reopen, Remove, Clear history | Reopens the source; removal works; Clear leaves the empty welcome state and zero persisted entries. |
+| Previous / Next file | Navigates CSV, Word, PDF and Excel in folder order; endpoints disable correctly. |
+| Folder refresh | Adding a second CSV enables Next file automatically; clicking it opens the new file. |
+| Word/PDF pages | Raster images appear with preserved proportions; next/previous, page entry, zoom and fit controls exercised. Fit-page uses measured viewport height. |
+| Page text | Second Word page displays `Second page duck.` after fixing continued-paragraph extraction. |
+| Search | Worksheet search highlights the matching cell; document search uses per-page text; previous/next controls and escape use the shared result flow. |
+| Grid / sheets | Saved values, date text and explicit missing formula results appear. Empty tab shows the empty-sheet state; Data restores the populated grid. |
+| CSV delimiters | Comma, semicolon, tab and pipe reload the source; returning to comma restores three columns. |
+| Go to cell / selection / copy | B2 selects `42`; extending right copies quoted TSV containing `42` and the adjacent quoted text. |
+| Log and document paths | Copy log path returns the isolated log directory; Copy file path returns the actual source path. Daily JSONL logs exist after normal exit. |
+| Branding | Colored yellow duck, yellow action/selection accents, compact recent filenames and window title/app ID verified. |
+
+Keyboard focus traversal is being checked separately before final handoff. External OS drag-and-drop, screen-reader announcements, every conditional retry scenario, and opening the log directory in every file manager have not been exhaustively automated. Those paths were inspected in code. The portal emitted a nonfatal zbus properties-cache warning in this desktop session; opening/canceling/selecting still worked.
+
+## Performance observation
+
+One local optimized headless run indexed a synthetic **16,877,991-byte CSV**, **100,001 rows × 20 columns**, in **19 ms backend elapsed time**, **23 ms wall time**, with **20,060 KiB peak process RSS** measured using Python `resource.getrusage`. This measures backend indexing, not GUI memory, GPU allocation or time to first painted frame. It is not a general benchmark or performance guarantee. A separate packaged-PDF inspection rendered its first page at 720 × 1019 pixels in 249 ms on this machine.
+
+Windows/macOS builds, older-glibc binary compatibility, clean-machine installation and pixel equivalence to Microsoft Office were not verified. The local archive requires glibc 2.44+; building from source uses the target system's baseline. Word text spacing for complex scripts/layouts is approximate.

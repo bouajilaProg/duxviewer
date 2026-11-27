@@ -42,6 +42,8 @@ actions!(
         PreviousResult,
         Dismiss,
         Quit,
+        NextFocus,
+        PreviousFocus,
         FitWidth,
         FitPage,
         CopyFilePath,
@@ -525,6 +527,14 @@ impl Render for Viewer {
                 cx.notify();
             }))
             .on_action(cx.listener(|this, _: &OpenLogs, _, cx| this.open_logs(cx)))
+            .on_action(cx.listener(|_, _: &NextFocus, window, cx| {
+                window.focus_next();
+                cx.notify();
+            }))
+            .on_action(cx.listener(|_, _: &PreviousFocus, window, cx| {
+                window.focus_prev();
+                cx.notify();
+            }))
             .on_action(cx.listener(|this, _: &Dismiss, window, cx| {
                 this.search.cancel();
                 this.search_visible = false;
@@ -910,6 +920,10 @@ pub fn run(initial_path: Option<PathBuf>) {
         .with_assets(Assets)
         .run(move |cx: &mut App| {
             gpui_component::init(cx);
+            cx.bind_keys([
+                KeyBinding::new("tab", NextFocus, Some("DuxViewer")),
+                KeyBinding::new("shift-tab", PreviousFocus, Some("DuxViewer")),
+            ]);
             cx.bind_keys([
                 KeyBinding::new("escape", Dismiss, Some("DuxViewer")),
                 KeyBinding::new("ctrl-q", Quit, Some("DuxViewer")),

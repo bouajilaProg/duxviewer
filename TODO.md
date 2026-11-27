@@ -22,14 +22,6 @@ Each card is one reviewable change with its own commit. Move a card to In progre
 
 ## In progress
 
-
-
-
-
-
-
-
-
 - [ ] **43 · Run desktop smoke checks.** Exercise every shipped control, loading/error states and rapid switching; measure representative large-file memory and first-content latency; record unavailable checks.
 
 
@@ -112,6 +104,8 @@ Each card is one reviewable change with its own commit. Move a card to In progre
 
 
 ## Done
+
+- [x] **38b · Refresh application focus navigation:** bind Tab/Shift+Tab in the viewer context, rerender focus styles and verify keyboard button activation in the desktop app.
 
 - [x] **39b · Package linked documentation:** include README-linked docs and the duck asset, and make archive checksums usable after download.
 - [x] **12a · Refresh folder boundaries automatically:** scan the open document's folder in the background every two seconds, discard stale scans and stop with the window.
