@@ -14,7 +14,6 @@ Each card is one reviewable change with its own commit. Move a card to In progre
 
 ### Document models and readers
 
-- [ ] **16 · Index large CSV files.** Record parser-safe offsets and fetch row windows without storing all cells; test seeking across multiline records.
 - [ ] **17 · Add CSV parsing options.** Detect likely delimiter; changing delimiter reloads the grid; report invalid encoding with a useful recovery path.
 - [ ] **18 · Read Excel sheet metadata.** List sheets and open the selected sheet; verify XLS and XLSX fixtures.
 - [ ] **19 · Read Excel cell values.** Preserve blank cells, dates and saved formula results; missing results are explicit; no recalculation or macros.
@@ -74,8 +73,11 @@ None.
 
 
 
+
+
 ## Done
 
+- [x] **16 · Index large CSV files.** Record parser-safe offsets and fetch row windows without storing all cells; test seeking across multiline records.
 - [x] **15 · Read CSV records.** Handle quotes, multiline fields, BOM and empty files; fixtures verify exact values.
 - [x] **14 · Define page and grid models.** Keep backend types out of page UI; define page sizes, cell coordinates, sheet metadata and reading positions.
 - [x] **13 · Detect formats and define errors.** Route supported inputs; reject unsupported/corrupt files clearly; test extension/signature mismatches.
