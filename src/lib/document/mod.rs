@@ -4,6 +4,33 @@ use std::{io::Read, path::Path};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Format { Pdf, Word, Excel, Csv }
 
+#[derive(Clone, Debug)]
+pub struct PageSize { pub width: f32, pub height: f32 }
+
+#[derive(Clone)]
+pub struct PagePixels {
+    pub width: u32,
+    pub height: u32,
+    pub rgba: Vec<u8>,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct Sheet { pub name: String, pub rows: usize, pub columns: usize }
+
+pub type Row = Vec<String>;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Cell { pub row: usize, pub column: usize }
+
+pub fn column_label(mut index: usize) -> String {
+    let mut label = String::new();
+    loop {
+        label.insert(0, (b'A' + (index % 26) as u8) as char);
+        if index < 26 { break; } index = index / 26 - 1;
+    }
+    label
+}
+
 pub fn detect(path: &Path) -> Result<Format> {
     ensure!(path.is_file(), "File is missing or is not a regular file");
     let extension = path.extension().and_then(|v| v.to_str()).unwrap_or_default().to_ascii_lowercase();
@@ -30,5 +57,9 @@ pub fn detect(path: &Path) -> Result<Format> {
         let path = dir.path().join("wrong.pdf"); std::fs::write(&path, "not a pdf").unwrap(); assert!(detect(&path).is_err());
         let path = dir.path().join("empty.CSV"); std::fs::write(&path, "").unwrap(); assert_eq!(detect(&path).unwrap(), Format::Csv);
         assert!(detect(&dir.path().join("missing.pdf")).is_err());
+    }
+    #[test] fn spreadsheet_column_names() {
+        assert_eq!(column_label(0), "A"); assert_eq!(column_label(25), "Z");
+        assert_eq!(column_label(26), "AA"); assert_eq!(column_label(701), "ZZ");
     }
 }
