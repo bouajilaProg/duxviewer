@@ -22,6 +22,8 @@ Each card is one reviewable change with its own commit. Move a card to In progre
 
 ## In progress
 
+- [ ] **43c · Correct SVG color channels:** convert the brand raster explicitly to GPUI's BGRA format and verify the yellow pixels.
+
 
 
 - [ ] **43 · Run desktop smoke checks.** Exercise every shipped control, loading/error states and rapid switching; measure representative large-file memory and first-content latency; record unavailable checks.
@@ -106,6 +108,8 @@ Each card is one reviewable change with its own commit. Move a card to In progre
 
 
 ## Done
+
+- [x] **39a · Include engine license:** copy PDFium's root license in addition to its third-party notices; verified in the built package.
 
 - [x] **43b · Fix reading-state recovery:** fit pages to the measured viewport, align page jumps to the top, populate searched-cell contents and stop repeated failed row requests.
 - [x] **38a · Jump to a grid cell:** parse A1 addresses, validate sheet bounds and move selection/viewport; unit-test invalid and large addresses.
