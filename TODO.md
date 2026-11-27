@@ -6,7 +6,6 @@ Each card is one reviewable change with its own commit. Move a card to In progre
 
 ### Bootstrap
 
-- [ ] **02 · Create Rust package and module tree.** `app`, `pages`, and `lib/{document,backends,services,cache}` compile; commit the lockfile.
 - [ ] **03 · Validate Word engine API.** Identify published docboss reader/layout/raster crates and versions; render one fixture without an office installation; record limitations before integration.
 - [ ] **04 · Validate PDFium loading.** Load a pinned local engine and render one fixture; missing engine produces an actionable error.
 - [ ] **05 · Open a GPUI window.** App starts and closes on Linux; record graphics/build requirements.
@@ -66,8 +65,10 @@ Each card is one reviewable change with its own commit. Move a card to In progre
 
 None.
 
+
 ## Done
 
+- [x] **02 · Create Rust package and module tree.** `app`, `pages`, and `lib/{document,backends,services,cache}` compile; commit the lockfile.
 - [x] **01 · Foundation:** recorded the implementation plan, module structure, scope, and visual draft direction.
 - [x] **01a · Refine kanban:** split the broad milestones into independently verifiable cards and require a commit per completed card.
 

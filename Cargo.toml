@@ -1,0 +1,38 @@
+[package]
+name = "duxviewer"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.90"
+description = "Local read-only document viewer built with GPUI"
+license = "MIT"
+repository = "https://github.com/bouajilaProg/duxviewer"
+
+[dependencies]
+anyhow = "1"
+gpui = "=0.2.2"
+calamine = { version = "=0.38.0", features = ["chrono"] }
+csv = "1.4"
+directories = "6"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+natord = "1"
+pdfium-render = "=0.9.6"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tracing = "0.1"
+tracing-appender = "0.2"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
+
+[dev-dependencies]
+tempfile = "3"
+
+# GPUI 0.2.2 uses xattr 0.2 through zed-async-tar. Linux libc removed
+# the deprecated ENOATTR alias; keep the upstream crate with that fix only.
+[patch.crates-io]
+xattr = { path = "vendor/xattr" }
+
+[profile.dev]
+debug = 0
+
+[profile.release]
+lto = "thin"
+strip = true

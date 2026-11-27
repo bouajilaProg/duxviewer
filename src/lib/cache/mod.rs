@@ -1,0 +1,1 @@
+//! Bounded rendered page storage.
