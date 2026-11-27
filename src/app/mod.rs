@@ -4,6 +4,7 @@ use crate::core::services::folder;
 use crate::core::services::{history::History, paths::AppPaths};
 use gpui::{prelude::*, *};
 use gpui_component::input::{Input, InputState};
+use gpui_component::menu::DropdownMenu;
 use gpui_component::{
     Disableable, Sizable,
     button::{Button, ButtonVariants},
@@ -41,6 +42,11 @@ actions!(
         PreviousResult,
         Dismiss,
         Quit,
+        FitWidth,
+        FitPage,
+        CopyFilePath,
+        OpenLogs,
+        CopyLogPath
     ]
 );
 impl AssetSource for Assets {
@@ -482,6 +488,31 @@ impl Render for Viewer {
             .on_action(cx.listener(|this, _: &PreviousFile, _, cx| this.neighbor(-1, cx)))
             .on_action(cx.listener(|this, _: &NextFile, _, cx| this.neighbor(1, cx)))
             .on_action(cx.listener(|this, _: &Home, _, cx| this.home(cx)))
+            .on_action(cx.listener(|this, _: &FitWidth, _, cx| {
+                this.fit = 1;
+                cx.notify();
+            }))
+            .on_action(cx.listener(|this, _: &FitPage, _, cx| {
+                this.fit = 2;
+                cx.notify();
+            }))
+            .on_action(cx.listener(|this, _: &CopyFilePath, _, cx| {
+                if let Some(path) = &this.current {
+                    cx.write_to_clipboard(ClipboardItem::new_string(
+                        path.to_string_lossy().into_owned(),
+                    ));
+                    this.status = "Document path copied".into();
+                    cx.notify();
+                }
+            }))
+            .on_action(cx.listener(|this, _: &CopyLogPath, _, cx| {
+                cx.write_to_clipboard(ClipboardItem::new_string(
+                    this.paths.logs.to_string_lossy().into_owned(),
+                ));
+                this.status = "Log directory path copied".into();
+                cx.notify();
+            }))
+            .on_action(cx.listener(|this, _: &OpenLogs, _, cx| this.open_logs(cx)))
             .on_action(cx.listener(|this, _: &Dismiss, window, cx| {
                 this.search.cancel();
                 this.search_visible = false;
@@ -531,6 +562,7 @@ impl Render for Viewer {
                     .overflow_hidden()
                     .flex()
                     .flex_col()
+                    .child(self.menu_bar())
                     .when(self.current.is_some(), |content| {
                         content.child(self.toolbar(cx))
                     })
@@ -696,6 +728,68 @@ impl Viewer {
         .detach();
     }
 
+    fn menu_bar(&self) -> AnyElement {
+        let file_focus = self.focus.clone();
+        let view_focus = self.focus.clone();
+        let help_focus = self.focus.clone();
+        let has_file = self.current.is_some();
+        let has_document = self.document.is_some();
+        let has_pages = !self.pages.is_empty();
+        div()
+            .w_full()
+            .flex_none()
+            .flex()
+            .items_center()
+            .gap(px(4.))
+            .px(px(12.))
+            .py(px(8.))
+            .bg(rgb(0xfafafa))
+            .border_b_1()
+            .border_color(rgb(0xe8e8e8))
+            .child(branding::duck(24.))
+            .child(
+                Button::new("file-menu")
+                    .ghost()
+                    .small()
+                    .label("File ▾")
+                    .dropdown_menu(move |menu, _, _| {
+                        menu.action_context(file_focus.clone())
+                            .menu("Open document…", Box::new(Open))
+                            .menu("Home and recent files", Box::new(Home))
+                            .menu_with_disabled("Copy file path", Box::new(CopyFilePath), !has_file)
+                            .separator()
+                            .menu("Quit", Box::new(Quit))
+                    }),
+            )
+            .child(
+                Button::new("view-menu")
+                    .ghost()
+                    .small()
+                    .label("View ▾")
+                    .dropdown_menu(move |menu, _, _| {
+                        menu.action_context(view_focus.clone())
+                            .menu_with_disabled("Find text…", Box::new(Find), !has_document)
+                            .separator()
+                            .menu_with_disabled("Zoom in", Box::new(ZoomIn), !has_pages)
+                            .menu_with_disabled("Zoom out", Box::new(ZoomOut), !has_pages)
+                            .menu_with_disabled("Fit width", Box::new(FitWidth), !has_pages)
+                            .menu_with_disabled("Fit page", Box::new(FitPage), !has_pages)
+                    }),
+            )
+            .child(
+                Button::new("help-menu")
+                    .ghost()
+                    .small()
+                    .label("Help ▾")
+                    .dropdown_menu(move |menu, _, _| {
+                        menu.action_context(help_focus.clone())
+                            .menu("Open logs folder", Box::new(OpenLogs))
+                            .menu("Copy log path", Box::new(CopyLogPath))
+                    }),
+            )
+            .into_any_element()
+    }
+
     fn toolbar(&self, cx: &mut Context<Self>) -> AnyElement {
         let position = self
             .current
@@ -711,7 +805,6 @@ impl Viewer {
             .bg(rgb(0xffffff))
             .border_b_1()
             .border_color(rgb(0xe8e8e8))
-            .child(branding::duck(24.))
             .child(
                 Button::new("open")
                     .ghost()
