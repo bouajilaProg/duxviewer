@@ -11,7 +11,6 @@ Each card is one reviewable change with its own commit. Move a card to In progre
 
 ### Local services
 
-- [ ] **10 · Add history removal.** Remove one entry or clear history without touching source documents; test both operations.
 - [ ] **11 · Scan the current folder.** Return only supported regular files, excluding subfolders; handle mixed-case extensions and unreadable directories.
 - [ ] **12 · Order and navigate folder files.** Natural ordering puts `file2` before `file10`; previous/next stop at boundaries; test deleted-current-file behavior.
 
@@ -58,7 +57,8 @@ Each card is one reviewable change with its own commit. Move a card to In progre
 
 ## In progress
 
-None.
+- [ ] **10 · Add history removal.** Remove one entry or clear history without touching source documents; test both operations.
+
 
 
 
@@ -69,6 +69,8 @@ None.
 
 
 ## Done
+
+- [x] **01b · Brand direction:** apply the owner's duck branding and yellow accent to the visual specification; use charcoal text for contrast.
 
 - [x] **09 · Persist recent files.** Reopening a path moves it to the front without duplicates; history is bounded and survives restart; test corrupt history recovery.
 - [x] **08 · Add rotating file logging.** Terminal output remains enabled; file retention is bounded; unwritable log directory does not prevent startup.
