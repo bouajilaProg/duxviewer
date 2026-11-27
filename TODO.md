@@ -1,15 +1,66 @@
 # DuxViewer kanban
 
-Each completed card is committed separately. Validation evidence and limitations are recorded here and in the README.
+Each card is one reviewable change with its own commit. Move a card to In progress before starting it, then to Done only after its acceptance check passes. Update this board in the same commit as the change. No batching several completed cards into one implementation commit. Record blocked work honestly rather than checking it off.
 
 ## To do
 
-- [ ] **02 · Local services:** terminal + rotating file logs, settings/history, natural folder navigation, tests.
-- [ ] **03 · Document engines:** PDFium, docboss Word rendering, Excel/CSV reading, bounded page cache, backend tests.
-- [ ] **04 · GPUI application:** welcome, document and spreadsheet pages; asynchronous loading; opening and folder navigation; reading controls.
-- [ ] **05 · Reading workflow:** search, copy, sheet switching, position restoration, keyboard access, error recovery.
-- [ ] **06 · Distribution:** bundled PDFium preparation, licenses, README, clean build and release workflow.
-- [ ] **07 · Verification and publication:** formatting, tests, lint/build, runtime checks, public GitHub repository and push.
+### Bootstrap
+
+- [ ] **02 · Create Rust package and module tree.** `app`, `pages`, and `lib/{document,backends,services,cache}` compile; commit the lockfile.
+- [ ] **03 · Validate Word engine API.** Identify published docboss reader/layout/raster crates and versions; render one fixture without an office installation; record limitations before integration.
+- [ ] **04 · Validate PDFium loading.** Load a pinned local engine and render one fixture; missing engine produces an actionable error.
+- [ ] **05 · Open a GPUI window.** App starts and closes on Linux; record graphics/build requirements.
+
+### Local services
+
+- [ ] **06 · Resolve application directories.** Separate config, state, cache and logs using platform conventions; report directory creation failures.
+- [ ] **07 · Add terminal logging.** Startup and operation failures appear on stderr; `RUST_LOG` changes verbosity.
+- [ ] **08 · Add rotating file logging.** Terminal output remains enabled; file retention is bounded; unwritable log directory does not prevent startup.
+- [ ] **09 · Persist recent files.** Reopening a path moves it to the front without duplicates; history is bounded and survives restart; test corrupt history recovery.
+- [ ] **10 · Add history removal.** Remove one entry or clear history without touching source documents; test both operations.
+- [ ] **11 · Scan the current folder.** Return only supported regular files, excluding subfolders; handle mixed-case extensions and unreadable directories.
+- [ ] **12 · Order and navigate folder files.** Natural ordering puts `file2` before `file10`; previous/next stop at boundaries; test deleted-current-file behavior.
+
+### Document models and readers
+
+- [ ] **13 · Detect formats and define errors.** Route supported inputs; reject unsupported/corrupt files clearly; test extension/signature mismatches.
+- [ ] **14 · Define page and grid models.** Keep backend types out of page UI; define page sizes, cell coordinates, sheet metadata and reading positions.
+- [ ] **15 · Read CSV records.** Handle quotes, multiline fields, BOM and empty files; fixtures verify exact values.
+- [ ] **16 · Index large CSV files.** Record parser-safe offsets and fetch row windows without storing all cells; test seeking across multiline records.
+- [ ] **17 · Add CSV parsing options.** Detect likely delimiter; changing delimiter reloads the grid; report invalid encoding with a useful recovery path.
+- [ ] **18 · Read Excel sheet metadata.** List sheets and open the selected sheet; verify XLS and XLSX fixtures.
+- [ ] **19 · Read Excel cell values.** Preserve blank cells, dates and saved formula results; missing results are explicit; no recalculation or macros.
+- [ ] **20 · Render PDF pages.** Return page count, dimensions and pixels at requested scale; test first/last page and invalid page requests.
+- [ ] **21 · Render Word pages.** Connect the validated engine to the page model; verify text, image and table fixtures; document layout differences.
+- [ ] **22 · Bound the page cache.** Evict by byte budget; keys include source identity, page and scale; test eviction and invalidation.
+
+### GPUI pages and file workflow
+
+- [ ] **23 · Build the welcome page.** Open-file action and real recent entries; first launch explains how to open a document; no fabricated content.
+- [ ] **24 · Open files from picker and CLI.** Both paths use the same loading flow; canceling the picker preserves the current document.
+- [ ] **25 · Support file drops.** A supported dropped file opens; unsupported drops show a useful error.
+- [ ] **26 · Load documents off the UI thread.** Show loading state; a slow earlier request cannot replace a newer file; verify rapid switching.
+- [ ] **27 · Wire previous/next file controls.** Buttons and shortcuts follow folder order, show boundary states and refresh folder contents.
+- [ ] **28 · Show a rendered document page.** PDF and Word share the reading surface; preserve aspect ratio; show retryable render failures.
+- [ ] **29 · Add page navigation and zoom.** First/last boundaries work; zoom, fit-width and fit-page respect window resizing.
+- [ ] **30 · Virtualize document scrolling.** Render visible pages plus a small buffer; prioritize viewport requests; release obsolete image resources.
+- [ ] **31 · Build the spreadsheet grid.** Row/column headers align; vertical and horizontal viewport rendering handles large dimensions.
+- [ ] **32 · Wire sheet switching.** Active tab matches displayed cells; empty sheets have an explicit state; parsing stays off the UI thread.
+- [ ] **33 · Add cell selection and copy.** Keyboard/mouse selection exposes full cell contents and copies tab-separated ranges.
+- [ ] **34 · Add document search.** Search extracted text with next/previous result navigation; disclose backend text limitations.
+- [ ] **35 · Add grid search.** Search cell values without blocking interaction; jump to the matching sheet/row/cell.
+- [ ] **36 · Restore reading positions.** Reopen at saved page/sheet/scroll/zoom; clamp positions when a file changes.
+- [ ] **37 · Expose log location.** Open-log-folder and copy-log-path controls work; show failures without replacing the document.
+- [ ] **38 · Complete keyboard and focus behavior.** Tab order, Enter/Space, Escape and reading shortcuts work; focus and disabled states are visible.
+
+### Distribution and verification
+
+- [ ] **39 · Prepare bundled PDFium.** Explicit packaging step pins version and checksum, includes engine licenses, and produces an app-relative engine path; no runtime downloads.
+- [ ] **40 · Write user and contributor docs.** README covers install/run, formats and fidelity, shortcuts, logs, privacy, architecture and development commands; add project license.
+- [ ] **41 · Add CI checks.** Formatting, tests, lint and build run with documented dependencies; engine-backed tests explicitly provision their engine.
+- [ ] **42 · Verify document integrity and errors.** Source hashes stay unchanged; corrupt/empty/encrypted fixtures return controlled errors; record actual results.
+- [ ] **43 · Run desktop smoke checks.** Exercise every shipped control, loading/error states and rapid switching; measure representative large-file memory and first-content latency; record unavailable checks.
+- [ ] **44 · Create public GitHub repository and push.** Use `gh`, confirm public visibility and remote HEAD, and verify no private files or document fixtures were published accidentally.
 
 ## In progress
 
@@ -18,6 +69,7 @@ None.
 ## Done
 
 - [x] **01 · Foundation:** recorded the implementation plan, module structure, scope, and visual draft direction.
+- [x] **01a · Refine kanban:** split the broad milestones into independently verifiable cards and require a commit per completed card.
 
 ## Architecture
 
