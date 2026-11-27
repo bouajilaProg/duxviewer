@@ -11,7 +11,6 @@ Each card is one reviewable change with its own commit. Move a card to In progre
 
 ### Local services
 
-- [ ] **12 · Order and navigate folder files.** Natural ordering puts `file2` before `file10`; previous/next stop at boundaries; test deleted-current-file behavior.
 
 ### Document models and readers
 
@@ -70,8 +69,11 @@ None.
 
 
 
+
+
 ## Done
 
+- [x] **12 · Order and navigate folder files.** Natural ordering puts `file2` before `file10`; previous/next stop at boundaries; test deleted-current-file behavior.
 - [x] **11 · Scan the current folder.** Return only supported regular files, excluding subfolders; handle mixed-case extensions and unreadable directories.
 - [x] **10 · Add history removal.** Remove one entry or clear history without touching source documents; test both operations.
 - [x] **01b · Brand direction:** apply the owner's duck branding and yellow accent to the visual specification; use charcoal text for contrast.
