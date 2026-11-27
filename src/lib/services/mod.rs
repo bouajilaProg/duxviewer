@@ -1,4 +1,4 @@
-pub mod paths;
-pub mod logging;
-pub mod history;
 pub mod folder;
+pub mod history;
+pub mod logging;
+pub mod paths;

@@ -14,7 +14,10 @@ impl AppPaths {
     pub fn discover() -> Result<Self> {
         let project = ProjectDirs::from("dev", "duxviewer", "duxviewer")
             .context("Cannot locate application directories: no home directory")?;
-        let state = project.state_dir().unwrap_or(project.data_local_dir()).to_path_buf();
+        let state = project
+            .state_dir()
+            .unwrap_or(project.data_local_dir())
+            .to_path_buf();
         Ok(Self {
             config: project.config_dir().to_path_buf(),
             logs: state.join("logs"),
@@ -25,8 +28,9 @@ impl AppPaths {
 
     pub fn create(&self) -> Result<()> {
         for path in [&self.config, &self.state, &self.cache] {
-            std::fs::create_dir_all(path)
-                .with_context(|| format!("Cannot create application directory {}", path.display()))?;
+            std::fs::create_dir_all(path).with_context(|| {
+                format!("Cannot create application directory {}", path.display())
+            })?;
         }
         // Logging handles its own directory failure and falls back to stderr.
         Ok(())

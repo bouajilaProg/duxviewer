@@ -128,8 +128,24 @@ impl Viewer {
             search: SearchUi::new(window, cx),
             status: "Read only · files stay on this computer".into(),
         };
-        cx.subscribe(&viewer.search.query, |this, _, event: &gpui_component::input::InputEvent, cx| { if matches!(event, gpui_component::input::InputEvent::PressEnter { .. }) { this.start_search(cx); } }).detach();
-        cx.subscribe(&viewer.page_input, |this, _, event: &gpui_component::input::InputEvent, cx| { if matches!(event, gpui_component::input::InputEvent::PressEnter { .. }) { this.jump_page(cx); } }).detach();
+        cx.subscribe(
+            &viewer.search.query,
+            |this, _, event: &gpui_component::input::InputEvent, cx| {
+                if matches!(event, gpui_component::input::InputEvent::PressEnter { .. }) {
+                    this.start_search(cx);
+                }
+            },
+        )
+        .detach();
+        cx.subscribe(
+            &viewer.page_input,
+            |this, _, event: &gpui_component::input::InputEvent, cx| {
+                if matches!(event, gpui_component::input::InputEvent::PressEnter { .. }) {
+                    this.jump_page(cx);
+                }
+            },
+        )
+        .detach();
         viewer
     }
     pub fn move_page(&mut self, delta: isize, cx: &mut Context<Self>) {
@@ -151,9 +167,14 @@ impl Viewer {
     }
     fn jump_page(&mut self, cx: &mut Context<Self>) {
         match self.page_input.read(cx).value().parse::<usize>() {
-            Ok(page) if page > 0 && page <= self.pages.len() => { self.page = page - 1; self.search.page_text = None; self.page_list.scroll_to_reveal_item(self.page); },
+            Ok(page) if page > 0 && page <= self.pages.len() => {
+                self.page = page - 1;
+                self.search.page_text = None;
+                self.page_list.scroll_to_reveal_item(self.page);
+            }
             _ => self.status = format!("Enter a page from 1 to {}", self.pages.len()),
-        } cx.notify();
+        }
+        cx.notify();
     }
     fn reading_controls(&self, cx: &mut Context<Self>) -> AnyElement {
         div()
@@ -240,8 +261,13 @@ impl Viewer {
     }
     fn home(&mut self, cx: &mut Context<Self>) {
         self.save_position();
-        self.search.cancel(); self.pages.clear(); self.sheets.clear(); self.format = None;
-        for image in self.images.clear() { cx.drop_image(image, None); }
+        self.search.cancel();
+        self.pages.clear();
+        self.sheets.clear();
+        self.format = None;
+        for image in self.images.clear() {
+            cx.drop_image(image, None);
+        }
         self.generation += 1;
         self.load_task = None;
         self.loading = false;
@@ -310,8 +336,8 @@ impl Viewer {
             let path = path.canonicalize()?;
             let mut document = OpenedDocument::open(&path, delimiter)?;
             let saved = recent.into_iter().find(|entry| entry.path == path);
-            if let Some(saved) = &saved {
-                if document.format == Format::Excel { document.switch_sheet(saved.sheet.min(document.sheets().len().saturating_sub(1)))?; }
+            if let Some(saved) = &saved && document.format == Format::Excel {
+                document.switch_sheet(saved.sheet.min(document.sheets().len().saturating_sub(1)))?;
             }
             let files = folder::scan(&path).unwrap_or_else(|error| { tracing::warn!(%error, "Folder navigation unavailable"); Vec::new() });
             tracing::info!(elapsed_ms = started.elapsed().as_millis() as u64, format = ?document.format, "Document opened");
@@ -333,8 +359,18 @@ impl Viewer {
                         this.active_sheet = document.active_sheet();
                         if let Some(saved) = saved {
                             this.page = saved.page.min(this.pages.len().saturating_sub(1));
-                            this.zoom = if saved.zoom.is_finite() { saved.zoom.clamp(0.25, 3.) } else { 1. }; this.fit = saved.fit.min(2);
-                            if let Some(sheet) = this.sheets.get(this.active_sheet) { this.row = saved.row.min(sheet.rows.saturating_sub(1)); this.column = saved.column.min(sheet.columns.saturating_sub(1)); this.grid_scroll.scroll_to_item(this.row, ScrollStrategy::Top); }
+                            this.zoom = if saved.zoom.is_finite() {
+                                saved.zoom.clamp(0.25, 3.)
+                            } else {
+                                1.
+                            };
+                            this.fit = saved.fit.min(2);
+                            if let Some(sheet) = this.sheets.get(this.active_sheet) {
+                                this.row = saved.row.min(sheet.rows.saturating_sub(1));
+                                this.column = saved.column.min(sheet.columns.saturating_sub(1));
+                                this.grid_scroll
+                                    .scroll_to_item(this.row, ScrollStrategy::Top);
+                            }
                         }
                         this.page_list.reset(this.pages.len());
                         this.page_list.scroll_to_reveal_item(this.page);
@@ -443,17 +479,34 @@ impl Render for Viewer {
 
 impl Viewer {
     pub fn save_position(&mut self) {
-        if self.loading || self.document.is_none() { return; }
-        if let Some(path) = &self.current {
-            if let Some(entry) = self.history.entries.iter_mut().find(|entry| &entry.path == path) {
-                entry.page = self.page; entry.sheet = self.active_sheet; entry.row = self.row;
-                entry.column = self.column; entry.zoom = self.zoom; entry.fit = self.fit;
-                if let Err(error) = self.history.save() { tracing::warn!(%error, "Reading position could not be saved"); }
+        if self.loading || self.document.is_none() {
+            return;
+        }
+        if let Some(path) = &self.current
+            && let Some(entry) = self
+                .history
+                .entries
+                .iter_mut()
+                .find(|entry| &entry.path == path)
+        {
+            entry.page = self.page;
+            entry.sheet = self.active_sheet;
+            entry.row = self.row;
+            entry.column = self.column;
+            entry.zoom = self.zoom;
+            entry.fit = self.fit;
+            if let Err(error) = self.history.save() {
+                tracing::warn!(%error, "Reading position could not be saved");
             }
         }
     }
 }
-impl Drop for Viewer { fn drop(&mut self) { self.save_position(); self.search.cancel(); } }
+impl Drop for Viewer {
+    fn drop(&mut self) {
+        self.save_position();
+        self.search.cancel();
+    }
+}
 
 impl Viewer {
     fn toolbar(&self, cx: &mut Context<Self>) -> AnyElement {
@@ -491,7 +544,7 @@ impl Viewer {
             .child(
                 Button::new("next-file")
                     .label("Next file")
-                    .disabled(position.is_none_or(|i| i + 1 >= this_file_count(&self.files)))
+                    .disabled(position.is_none_or(|i| i + 1 >= self.files.len()))
                     .on_click(cx.listener(|this, _, _, cx| this.neighbor(1, cx))),
             )
             .child(
@@ -506,9 +559,6 @@ impl Viewer {
             .into_any_element()
     }
 }
-fn this_file_count(files: &[PathBuf]) -> usize {
-    files.len()
-}
 
 pub fn run(initial_path: Option<PathBuf>) {
     let paths = match AppPaths::discover() {
@@ -522,8 +572,15 @@ pub fn run(initial_path: Option<PathBuf>) {
         .with_assets(Assets)
         .run(move |cx: &mut App| {
             gpui_component::init(cx);
-            cx.bind_keys([KeyBinding::new("escape", Dismiss, Some("DuxViewer")), KeyBinding::new("ctrl-q", Quit, Some("DuxViewer"))]);
-            cx.bind_keys([KeyBinding::new("ctrl-f", Find, Some("DuxViewer")), KeyBinding::new("f3", NextResult, Some("DuxViewer")), KeyBinding::new("shift-f3", PreviousResult, Some("DuxViewer"))]);
+            cx.bind_keys([
+                KeyBinding::new("escape", Dismiss, Some("DuxViewer")),
+                KeyBinding::new("ctrl-q", Quit, Some("DuxViewer")),
+            ]);
+            cx.bind_keys([
+                KeyBinding::new("ctrl-f", Find, Some("DuxViewer")),
+                KeyBinding::new("f3", NextResult, Some("DuxViewer")),
+                KeyBinding::new("shift-f3", PreviousResult, Some("DuxViewer")),
+            ]);
             cx.bind_keys([
                 KeyBinding::new("ctrl-o", Open, Some("DuxViewer")),
                 KeyBinding::new("alt-left", PreviousFile, Some("DuxViewer")),
