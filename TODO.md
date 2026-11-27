@@ -6,7 +6,6 @@ Each card is one reviewable change with its own commit. Move a card to In progre
 
 ### Bootstrap
 
-- [ ] **04 · Validate PDFium loading.** Load a pinned local engine and render one fixture; missing engine produces an actionable error.
 - [ ] **05 · Open a GPUI window.** App starts and closes on Linux; record graphics/build requirements.
 
 ### Local services
@@ -78,8 +77,11 @@ None.
 
 
 
+
+
 ## Done
 
+- [x] **04 · Validate PDFium loading.** Load a pinned local engine and render one fixture; missing engine produces an actionable error.
 - [x] **19 · Read Excel cell values.** Preserve blank cells, dates and saved formula results; missing results are explicit; no recalculation or macros.
 - [x] **18 · Read Excel sheet metadata.** List sheets and open the selected sheet; verify XLS and XLSX fixtures.
 - [x] **17 · Add CSV parsing options.** Detect likely delimiter; changing delimiter reloads the grid; report invalid encoding with a useful recovery path.
