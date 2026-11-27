@@ -6,14 +6,11 @@ Each card is one reviewable change with its own commit. Move a card to In progre
 
 ### Bootstrap
 
-- [ ] **03 · Validate Word engine API.** Identify published docboss reader/layout/raster crates and versions; render one fixture without an office installation; record limitations before integration.
 - [ ] **04 · Validate PDFium loading.** Load a pinned local engine and render one fixture; missing engine produces an actionable error.
 - [ ] **05 · Open a GPUI window.** App starts and closes on Linux; record graphics/build requirements.
 
 ### Local services
 
-- [ ] **06 · Resolve application directories.** Separate config, state, cache and logs using platform conventions; report directory creation failures.
-- [ ] **07 · Add terminal logging.** Startup and operation failures appear on stderr; `RUST_LOG` changes verbosity.
 - [ ] **08 · Add rotating file logging.** Terminal output remains enabled; file retention is bounded; unwritable log directory does not prevent startup.
 - [ ] **09 · Persist recent files.** Reopening a path moves it to the front without duplicates; history is bounded and survives restart; test corrupt history recovery.
 - [ ] **10 · Add history removal.** Remove one entry or clear history without touching source documents; test both operations.
@@ -63,11 +60,15 @@ Each card is one reviewable change with its own commit. Move a card to In progre
 
 ## In progress
 
-None.
+- [ ] **07 · Add terminal logging.** Startup and operation failures appear on stderr; `RUST_LOG` changes verbosity.
+
+- [ ] **06 · Resolve application directories.** Separate config, state, cache and logs using platform conventions; report directory creation failures.
+
 
 
 ## Done
 
+- [x] **03 · Validate Word engine API.** Identify published docboss reader/layout/raster crates and versions; render one fixture without an office installation; record limitations before integration.
 - [x] **02 · Create Rust package and module tree.** `app`, `pages`, and `lib/{document,backends,services,cache}` compile; commit the lockfile.
 - [x] **01 · Foundation:** recorded the implementation plan, module structure, scope, and visual draft direction.
 - [x] **01a · Refine kanban:** split the broad milestones into independently verifiable cards and require a commit per completed card.
