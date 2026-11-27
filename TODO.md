@@ -6,7 +6,6 @@ Each card is one reviewable change with its own commit. Move a card to In progre
 
 ### Bootstrap
 
-- [ ] **05 · Open a GPUI window.** App starts and closes on Linux; record graphics/build requirements.
 
 ### Local services
 
@@ -82,8 +81,11 @@ None.
 
 
 
+
+
 ## Done
 
+- [x] **05 · Open a GPUI window.** App starts and closes on Linux; record graphics/build requirements.
 - [x] **22 · Bound the page cache.** Evict by byte budget; keys include source identity, page and scale; test eviction and invalidation.
 - [x] **21 · Render Word pages.** Connect the validated engine to the page model; verify text, image and table fixtures; document layout differences.
 - [x] **20 · Render PDF pages.** Return page count, dimensions and pixels at requested scale; test first/last page and invalid page requests.
