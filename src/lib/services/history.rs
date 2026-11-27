@@ -11,9 +11,12 @@ pub struct RecentFile {
     #[serde(default)] pub page: usize,
     #[serde(default)] pub sheet: usize,
     #[serde(default)] pub row: usize,
+    #[serde(default)] pub column: usize,
+    #[serde(default = "default_fit")] pub fit: u8,
     #[serde(default = "default_zoom")] pub zoom: f32,
 }
 fn default_zoom() -> f32 { 1.0 }
+fn default_fit() -> u8 { 1 }
 
 #[derive(Default)]
 pub struct History {
@@ -35,7 +38,7 @@ impl History {
     pub fn touch(&mut self, path: &Path) -> Result<()> {
         let path = path.canonicalize().context("Cannot resolve document path")?;
         let previous = self.entries.iter().position(|e| e.path == path).map(|i| self.entries.remove(i));
-        let mut entry = previous.unwrap_or(RecentFile { path, opened_at: 0, page: 0, sheet: 0, row: 0, zoom: 1.0 });
+        let mut entry = previous.unwrap_or(RecentFile { path, opened_at: 0, page: 0, sheet: 0, row: 0, column: 0, fit: 1, zoom: 1.0 });
         entry.opened_at = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs();
         self.entries.insert(0, entry);
         self.entries.truncate(MAX_RECENT);
@@ -80,5 +83,11 @@ impl History {
         history.touch(&p).unwrap(); history.clear().unwrap();
         assert!(History::load(temp.path()).entries.is_empty());
         assert_eq!(std::fs::read_to_string(p).unwrap(), "source");
+    }
+    #[test] fn reading_position_survives_restart() {
+        let temp = tempfile::tempdir().unwrap(); let path = temp.path().join("book.csv"); std::fs::write(&path, "a,b").unwrap();
+        let mut history = History::load(temp.path()); history.touch(&path).unwrap();
+        history.entries[0].row = 123; history.entries[0].sheet = 2; history.entries[0].zoom = 1.5; history.save().unwrap();
+        let entry = &History::load(temp.path()).entries[0]; assert_eq!(entry.row, 123); assert_eq!(entry.sheet, 2); assert_eq!(entry.zoom, 1.5);
     }
 }

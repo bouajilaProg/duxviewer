@@ -227,6 +227,7 @@ impl Viewer {
         }).detach();
     }
     fn home(&mut self, cx: &mut Context<Self>) {
+        self.save_position();
         self.search.cancel(); self.pages.clear(); self.sheets.clear(); self.format = None;
         for image in self.images.clear() { cx.drop_image(image, None); }
         self.generation += 1;
@@ -264,6 +265,7 @@ impl Viewer {
         self.load_path(path, None, cx);
     }
     pub fn load_path(&mut self, path: PathBuf, delimiter: Option<u8>, cx: &mut Context<Self>) {
+        self.save_position();
         self.search.cancel();
         self.generation += 1;
         let generation = self.generation;
@@ -290,13 +292,18 @@ impl Viewer {
         self.format = None;
         self.status = "Opening document…".into();
         self.current = Some(path.clone());
+        let recent = self.history.entries.clone();
         let worker = cx.background_executor().spawn(async move {
             let started = std::time::Instant::now();
             let path = path.canonicalize()?;
-            let document = OpenedDocument::open(&path, delimiter)?;
+            let mut document = OpenedDocument::open(&path, delimiter)?;
+            let saved = recent.into_iter().find(|entry| entry.path == path);
+            if let Some(saved) = &saved {
+                if document.format == Format::Excel { document.switch_sheet(saved.sheet.min(document.sheets().len().saturating_sub(1)))?; }
+            }
             let files = folder::scan(&path).unwrap_or_else(|error| { tracing::warn!(%error, "Folder navigation unavailable"); Vec::new() });
             tracing::info!(elapsed_ms = started.elapsed().as_millis() as u64, format = ?document.format, "Document opened");
-            anyhow::Ok((document, path, files))
+            anyhow::Ok((document, path, files, saved))
         });
         self.load_task = Some(cx.spawn(async move |this, cx| {
             let result = worker.await;
@@ -306,12 +313,19 @@ impl Viewer {
                 }
                 this.loading = false;
                 match result {
-                    Ok((document, path, files)) => {
+                    Ok((document, path, files, saved)) => {
                         this.files = files;
                         this.pages = document.pages();
                         this.sheets = document.sheets();
                         this.format = Some(document.format);
+                        this.active_sheet = document.active_sheet();
+                        if let Some(saved) = saved {
+                            this.page = saved.page.min(this.pages.len().saturating_sub(1));
+                            this.zoom = if saved.zoom.is_finite() { saved.zoom.clamp(0.25, 3.) } else { 1. }; this.fit = saved.fit.min(2);
+                            if let Some(sheet) = this.sheets.get(this.active_sheet) { this.row = saved.row.min(sheet.rows.saturating_sub(1)); this.column = saved.column.min(sheet.columns.saturating_sub(1)); this.grid_scroll.scroll_to_item(this.row, ScrollStrategy::Top); }
+                        }
                         this.page_list.reset(this.pages.len());
+                        this.page_list.scroll_to_reveal_item(this.page);
                         this.page_list.set_scroll_handler(cx.listener(
                             |this, event: &ListScrollEvent, _, cx| {
                                 this.page = event.visible_range.start;
@@ -404,6 +418,20 @@ impl Render for Viewer {
             )
     }
 }
+
+impl Viewer {
+    pub fn save_position(&mut self) {
+        if self.loading || self.document.is_none() { return; }
+        if let Some(path) = &self.current {
+            if let Some(entry) = self.history.entries.iter_mut().find(|entry| &entry.path == path) {
+                entry.page = self.page; entry.sheet = self.active_sheet; entry.row = self.row;
+                entry.column = self.column; entry.zoom = self.zoom; entry.fit = self.fit;
+                if let Err(error) = self.history.save() { tracing::warn!(%error, "Reading position could not be saved"); }
+            }
+        }
+    }
+}
+impl Drop for Viewer { fn drop(&mut self) { self.save_position(); self.search.cancel(); } }
 
 impl Viewer {
     fn toolbar(&self, cx: &mut Context<Self>) -> AnyElement {
