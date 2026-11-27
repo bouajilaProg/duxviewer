@@ -501,7 +501,7 @@ impl Render for Viewer {
             } else if !self.sheets.is_empty() {
                 self.spreadsheet_page(window, cx)
             } else {
-                self.welcome(cx)
+                self.welcome(window, cx)
             }))
             .child(
                 div()

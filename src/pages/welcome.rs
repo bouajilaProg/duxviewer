@@ -1,91 +1,206 @@
 use crate::app::Viewer;
 use gpui::{prelude::*, *};
-use gpui_component::button::{Button, ButtonVariants};
+use gpui_component::button::{Button, ButtonCustomVariant, ButtonVariants};
+use std::path::Path;
+
+fn file_badge(path: &Path) -> impl IntoElement {
+    let extension = path
+        .extension()
+        .and_then(|s| s.to_str())
+        .unwrap_or("")
+        .to_uppercase();
+    let (background, foreground) = match extension.as_str() {
+        "PDF" => (0xffeded, 0xa82c38),
+        "XLS" | "XLSX" | "CSV" => (0xe8f4ed, 0x25633e),
+        _ => (0xeeeafa, 0x65449a),
+    };
+    div()
+        .flex_none()
+        .w(px(42.))
+        .h(px(36.))
+        .rounded_md()
+        .bg(rgb(background))
+        .text_color(rgb(foreground))
+        .text_size(px(11.))
+        .font_weight(FontWeight::SEMIBOLD)
+        .flex()
+        .items_center()
+        .justify_center()
+        .child(extension)
+}
 
 impl Viewer {
-    pub fn welcome(&self, cx: &mut Context<Self>) -> AnyElement {
-        let mut page = div()
-            .id("welcome")
-            .size_full()
-            .overflow_y_scroll()
-            .p_8()
+    pub fn welcome(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
+        let content_width = (f32::from(window.viewport_size().width) - 48.).clamp(200., 560.);
+        let mut recent_files = div()
+            .w(px(content_width))
+            .min_w_0()
             .flex()
             .flex_col()
-            .gap_4()
+            .gap_2()
             .child(
                 div()
                     .flex()
                     .items_center()
-                    .gap_3()
-                    .child(crate::app::branding::duck(48.))
-                    .child(div().text_3xl().child("DuxViewer")),
-            )
-            .child("A quiet place for your documents.")
-            .child(
-                div().flex().child(
-                    Button::new("welcome-open")
-                        .primary()
-                        .label("Open document")
-                        .on_click(cx.listener(|this, _, _, cx| this.open_dialog(cx))),
-                ),
-            )
-            .child(div().mt_6().text_lg().child("Recent files"));
-        if self.history.entries.is_empty() {
-            page =
-                page.child("No recent files yet. Open a PDF, Word document, spreadsheet or CSV.");
-        } else {
-            page = page.child(
-                Button::new("clear-history")
-                    .label("Clear history")
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        if let Err(error) = this.history.clear() {
-                            this.status = format!("{error:#}");
-                        }
-                        cx.notify();
-                    })),
-            );
-            for (index, recent) in self.history.entries.iter().enumerate() {
-                let path = recent.path.clone();
-                let remove = path.clone();
-                let full_path = path.to_string_lossy().into_owned();
-                let filename = path
-                    .file_name()
-                    .unwrap_or(path.as_os_str())
-                    .to_string_lossy();
-                let short_name = if filename.chars().count() > 56 {
-                    format!("{}…", filename.chars().take(55).collect::<String>())
-                } else {
-                    filename.into_owned()
-                };
-                let label = format!(
-                    "{}{}",
-                    short_name,
-                    if path.is_file() { "" } else { " (missing)" }
-                );
-                page = page.child(
-                    div()
-                        .flex()
-                        .gap_2()
-                        .items_center()
-                        .child(
-                            Button::new(("recent", index))
-                                .label(label)
-                                .tooltip(full_path)
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    this.open_path(path.clone(), cx)
+                    .justify_between()
+                    .mb_1()
+                    .child(div().font_weight(FontWeight::SEMIBOLD).child("Recent"))
+                    .when(!self.history.entries.is_empty(), |row| {
+                        row.child(
+                            Button::new("clear-history")
+                                .ghost()
+                                .label("Clear history")
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    if let Err(error) = this.history.clear() {
+                                        this.status = format!("{error:#}");
+                                    }
+                                    cx.notify();
                                 })),
                         )
-                        .child(Button::new(("remove", index)).label("Remove").on_click(
-                            cx.listener(move |this, _, _, cx| {
+                    }),
+            );
+        if self.history.entries.is_empty() {
+            recent_files = recent_files.child(
+                div()
+                    .p_4()
+                    .rounded_lg()
+                    .bg(rgb(0xf8f8f8))
+                    .text_color(rgb(0x666666))
+                    .child("No recent files yet. Open a document to get started."),
+            );
+        }
+        for (index, recent) in self.history.entries.iter().enumerate() {
+            let path = recent.path.clone();
+            let remove = path.clone();
+            let name = path
+                .file_name()
+                .unwrap_or(path.as_os_str())
+                .to_string_lossy()
+                .into_owned();
+            let detail = if path.is_file() {
+                path.parent()
+                    .map(|p| p.to_string_lossy().into_owned())
+                    .unwrap_or_default()
+            } else {
+                "File missing · choose another document or remove this entry".into()
+            };
+            recent_files = recent_files.child(
+                div()
+                    .id(("recent-row", index))
+                    .w(px(content_width))
+                    .min_w_0()
+                    .overflow_hidden()
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .gap(px(12.))
+                    .border_1()
+                    .border_color(rgb(0xeaeaea))
+                    .rounded_lg()
+                    .hover(|row| row.bg(rgb(0xfffbef)).border_color(rgb(0xe8d59e)))
+                    .p(px(8.))
+                    .child(file_badge(&path))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .overflow_hidden()
+                            .flex()
+                            .flex_col()
+                            .child(
+                                Button::new(("recent", index))
+                                    .custom(ButtonCustomVariant::new(cx))
+                                    .cursor_pointer()
+                                    .w_full()
+                                    .justify_start()
+                                    .px(px(0.))
+                                    .overflow_hidden()
+                                    .label(name)
+                                    .tooltip(path.to_string_lossy().into_owned())
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.open_path(path.clone(), cx)
+                                    })),
+                            )
+                            .child(
+                                div()
+                                    .truncate()
+                                    .text_size(px(12.))
+                                    .text_color(rgb(0x666666))
+                                    .child(detail),
+                            ),
+                    )
+                    .child(
+                        Button::new(("remove", index))
+                            .ghost()
+                            .w(px(80.))
+                            .flex_none()
+                            .label("Remove")
+                            .on_click(cx.listener(move |this, _, _, cx| {
                                 if let Err(error) = this.history.remove(&remove) {
                                     this.status = format!("{error:#}");
                                 }
                                 cx.notify();
-                            }),
-                        )),
-                );
-            }
+                            })),
+                    ),
+            );
         }
-        page.into_any_element()
+        div()
+            .id("welcome")
+            .size_full()
+            .min_w_0()
+            .overflow_y_scroll()
+            .px_6()
+            .py_8()
+            .flex()
+            .flex_col()
+            .items_center()
+            .child(
+                div()
+                    .w(px(content_width))
+                    .flex_none()
+                    .flex()
+                    .flex_col()
+                    .items_center()
+                    .gap_3()
+                    .child(
+                        div()
+                            .mt_4()
+                            .mb_2()
+                            .w(px(64.))
+                            .h(px(78.))
+                            .rounded_lg()
+                            .border_1()
+                            .border_color(rgb(0xf1e0ab))
+                            .bg(rgb(0xfffbef))
+                            .flex()
+                            .flex_col()
+                            .justify_center()
+                            .px_4()
+                            .gap_2()
+                            .children([32., 32., 22.].into_iter().map(|width| {
+                                div().w(px(width)).h(px(3.)).rounded_sm().bg(rgb(0xf4c542))
+                            })),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(30.))
+                            .font_weight(FontWeight::BOLD)
+                            .child("DuxViewer"),
+                    )
+                    .child(
+                        div()
+                            .text_color(rgb(0x666666))
+                            .child("A minimal document viewer."),
+                    )
+                    .child(
+                        Button::new("welcome-open")
+                            .primary()
+                            .mt_2()
+                            .label("Open document")
+                            .on_click(cx.listener(|this, _, _, cx| this.open_dialog(cx))),
+                    )
+                    .child(div().mt_6().w_full().child(recent_files)),
+            )
+            .into_any_element()
     }
 }
