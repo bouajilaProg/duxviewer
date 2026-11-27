@@ -60,13 +60,15 @@ Each card is one reviewable change with its own commit. Move a card to In progre
 
 ## In progress
 
-- [ ] **07 · Add terminal logging.** Startup and operation failures appear on stderr; `RUST_LOG` changes verbosity.
+None.
+
 
 
 
 
 ## Done
 
+- [x] **07 · Add terminal logging.** Startup and operation failures appear on stderr; `RUST_LOG` changes verbosity.
 - [x] **06 · Resolve application directories.** Separate config, state, cache and logs using platform conventions; report directory creation failures.
 - [x] **03 · Validate Word engine API.** Identify published docboss reader/layout/raster crates and versions; render one fixture without an office installation; record limitations before integration.
 - [x] **02 · Create Rust package and module tree.** `app`, `pages`, and `lib/{document,backends,services,cache}` compile; commit the lockfile.
