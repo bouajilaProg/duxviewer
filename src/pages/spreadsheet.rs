@@ -1,6 +1,6 @@
 use gpui::{prelude::*, *};
 use gpui_component::{button::{Button, ButtonVariants}, Disableable};
-use crate::{app::Viewer, core::document::column_label};
+use crate::{app::Viewer, core::document::{column_label, Cell}};
 use std::ops::Range;
 
 impl Viewer {
@@ -13,6 +13,9 @@ impl Viewer {
             .child(Button::new("columns-left").label("Earlier columns").disabled(self.column == 0).on_click(cx.listener(move |this, _, _, cx| { this.column = this.column.saturating_sub(visible_columns); cx.notify(); })))
             .child(Button::new("columns-right").label("Later columns").disabled(columns.end >= sheet.columns).on_click(cx.listener(move |this, _, _, cx| { this.column = (this.column + visible_columns).min(sheet.columns.saturating_sub(1)); cx.notify(); })))
             .child(format!("{} rows · {} columns", sheet.rows, sheet.columns));
+        let selection = div().id("cell-contents").max_h(px(100.)).overflow_y_scroll().p_2().flex().gap_2()
+            .child(Button::new("copy-cells").label("Copy selection").disabled(self.selection.is_none()).on_click(cx.listener(|this, _, _, cx| this.copy_selection(cx))))
+            .child(self.selection.map(|(_, cell)| format!("{}{}: {}", column_label(cell.column), cell.row + 1, self.selected_text)).unwrap_or_else(|| "Select a cell to read its full contents. Shift-click extends the selection.".into()));
         let header = div().flex().h(px(30.)).bg(rgb(0xe9e6dc)).child(grid_cell("", 64.))
             .children(columns.clone().map(|column| grid_cell(column_label(column), 160.)));
         let rows = sheet.rows;
@@ -22,7 +25,7 @@ impl Viewer {
         let delimiters = div().flex().flex_wrap().gap_2().p_2().child("CSV delimiter:").children(crate::core::backends::csv::DELIMITERS.into_iter().map(|(delimiter, label)| {
             Button::new(("delimiter", delimiter as usize)).label(label).on_click(cx.listener(move |this, _, _, cx| { if let Some(path) = this.current.clone() { this.load_path(path, Some(delimiter), cx); } }))
         }));
-        div().size_full().flex().flex_col().child(tabs).when(self.format == Some(crate::core::document::Format::Csv), |d| d.child(delimiters)).child(controls).child(header)
+        div().size_full().flex().flex_col().child(tabs).when(self.format == Some(crate::core::document::Format::Csv), |d| d.child(delimiters)).child(controls).child(selection).child(header)
             .child(if rows == 0 || sheet.columns == 0 { div().p_8().child("This sheet is empty.").into_any_element() } else {
                 uniform_list("grid", rows, cx.processor(|this, range: Range<usize>, _, cx| {
                     this.row = range.start;
@@ -31,7 +34,15 @@ impl Viewer {
                         let data = if this.loaded_columns == this.visible_columns { row.checked_sub(this.grid_start).and_then(|offset| this.grid_rows.get(offset)) } else { None };
                         div().id(("row", row)).flex().h(px(30.)).bg(rgb(if row % 2 == 0 { 0xffffff } else { 0xfaf9f5 }))
                             .child(grid_cell((row + 1).to_string(), 64.))
-                            .children(this.visible_columns.clone().enumerate().map(|(offset, _)| grid_cell(data.and_then(|r| r.get(offset)).cloned().unwrap_or_default(), 160.)))
+                            .children(this.visible_columns.clone().enumerate().map(|(offset, column)| {
+                                let cell = Cell { row, column }; let value = data.and_then(|r| r.get(offset)).cloned().unwrap_or_default();
+                                grid_cell(value.clone(), 160.).id(SharedString::from(format!("cell-{row}-{column}"))).cursor_pointer()
+                                    .when(this.is_selected(cell), |d| d.bg(rgb(0xf4c542)))
+                                    .hover(|d| d.border_color(rgb(0x66551f)))
+                                    .on_mouse_down(MouseButton::Left, cx.listener(move |this, event: &MouseDownEvent, window, cx| {
+                                        this.select_cell(cell, event.modifiers.shift); this.selected_text = value.clone(); this.focus.focus(window); cx.notify();
+                                    }))
+                            }))
                     }).collect()
                 })).track_scroll(self.grid_scroll.clone()).flex_1().into_any_element()
             }).into_any_element()
@@ -40,7 +51,7 @@ impl Viewer {
         if index == self.active_sheet { return; }
         let Some(document) = self.document.clone() else { return; };
         self.generation += 1; let generation = self.generation;
-        self.loading = true; self.grid_rows.clear(); self.grid_pending = false;
+        self.loading = true; self.grid_rows.clear(); self.grid_pending = false; self.selection = None; self.selected_text.clear();
         let worker = cx.background_executor().spawn(async move {
             let mut document = document.lock().map_err(|_| anyhow::anyhow!("Document worker failed"))?;
             document.switch_sheet(index)?; anyhow::Ok((document.sheets(), document.active_sheet()))
@@ -72,6 +83,42 @@ impl Viewer {
                 this.grid_pending = false;
                 match result { Ok(rows) => { this.grid_rows = rows; this.grid_start = start; this.loaded_columns = columns; }, Err(error) => this.status = format!("Cannot read rows: {error:#}") }
                 cx.notify();
+            });
+        }).detach();
+    }
+}
+
+impl Viewer {
+    pub fn is_selected(&self, cell: Cell) -> bool { self.selection.is_some_and(|(a,b)| (a.row.min(b.row)..=a.row.max(b.row)).contains(&cell.row) && (a.column.min(b.column)..=a.column.max(b.column)).contains(&cell.column)) }
+    pub fn select_cell(&mut self, cell: Cell, extend: bool) {
+        self.selection = Some((if extend { self.selection.map(|s| s.0).unwrap_or(cell) } else { cell }, cell));
+        self.selected_text = cell.row.checked_sub(self.grid_start).and_then(|r| self.grid_rows.get(r)).and_then(|row| cell.column.checked_sub(self.loaded_columns.start).and_then(|c| row.get(c))).cloned().unwrap_or_default();
+    }
+    pub fn move_cell(&mut self, row_delta: isize, column_delta: isize, extend: bool, cx: &mut Context<Self>) {
+        let Some(sheet) = self.sheets.get(self.active_sheet) else { return; };
+        if sheet.rows == 0 || sheet.columns == 0 { return; }
+        let current = self.selection.map(|s| s.1).unwrap_or_default();
+        let cell = Cell { row: current.row.saturating_add_signed(row_delta).min(sheet.rows - 1), column: current.column.saturating_add_signed(column_delta).min(sheet.columns - 1) };
+        if !self.visible_columns.contains(&cell.column) { self.column = cell.column; }
+        if cell.row < self.row || cell.row > self.row + 12 { self.grid_scroll.scroll_to_item(cell.row, ScrollStrategy::Center); }
+        self.select_cell(cell, extend); cx.notify();
+    }
+    pub fn copy_selection(&mut self, cx: &mut Context<Self>) {
+        let Some((a,b)) = self.selection else { return; }; let Some(document) = self.document.clone() else { return; };
+        let rows = a.row.min(b.row)..a.row.max(b.row) + 1; let columns = a.column.min(b.column)..a.column.max(b.column) + 1;
+        if rows.len().saturating_mul(columns.len()) > 10_000 { self.status = "Select up to 10,000 cells to copy at once.".into(); cx.notify(); return; }
+        let generation = self.generation;
+        let worker = cx.background_executor().spawn(async move {
+            let rows = document.lock().map_err(|_| anyhow::anyhow!("Document worker failed"))?.rows(rows, columns)?;
+            let mut writer = csv::WriterBuilder::new().delimiter(b'\t').from_writer(Vec::new());
+            for row in rows { writer.write_record(row)?; }
+            anyhow::Ok(String::from_utf8(writer.into_inner()?)?)
+        });
+        cx.spawn(async move |this, cx| {
+            let result = worker.await;
+            let _ = this.update(cx, |this, cx| {
+                if this.generation != generation { return; }
+                match result { Ok(text) => { cx.write_to_clipboard(ClipboardItem::new_string(text)); this.status = "Selection copied".into(); }, Err(error) => this.status = format!("Cannot copy selection: {error:#}") } cx.notify();
             });
         }).detach();
     }

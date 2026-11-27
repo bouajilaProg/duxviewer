@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex};
 use gpui_component::input::{Input, InputState};
 
 struct Assets;
-actions!(duxviewer, [Open, PreviousFile, NextFile, Home, PreviousPage, NextPage, ZoomIn, ZoomOut]);
+actions!(duxviewer, [Open, PreviousFile, NextFile, Home, PreviousPage, NextPage, ZoomIn, ZoomOut, CopySelection, CellUp, CellDown, CellLeft, CellRight, ExtendUp, ExtendDown, ExtendLeft, ExtendRight]);
 impl AssetSource for Assets {
     fn load(&self, path: &str) -> anyhow::Result<Option<Cow<'static, [u8]>>> { Ok(match path { "duck.svg" => Some(Cow::Borrowed(include_bytes!("../../assets/duck.svg"))), _ => None }) }
     fn list(&self, _: &str) -> anyhow::Result<Vec<SharedString>> { Ok(vec!["duck.svg".into()]) }
@@ -29,7 +29,7 @@ pub struct Viewer {
     pub generation: u64,
     load_task: Option<Task<()>>,
     pub files: Vec<PathBuf>,
-    focus: FocusHandle,
+    pub focus: FocusHandle,
     pub page: usize,
     pub zoom: f32,
     pub images: crate::core::cache::ByteCache<(u64, usize, u32), Arc<RenderImage>>,
@@ -48,9 +48,11 @@ pub struct Viewer {
     pub loaded_columns: std::ops::Range<usize>,
     pub grid_pending: bool,
     pub grid_scroll: UniformListScrollHandle,
+    pub selection: Option<(crate::core::document::Cell, crate::core::document::Cell)>,
+    pub selected_text: String,
 }
 impl Viewer {
-    fn new(paths: AppPaths, window: &mut Window, cx: &mut Context<Self>) -> Self { Self { history: History::load(&paths.state), paths, current: None, document: None, pages: Vec::new(), sheets: Vec::new(), format: None, loading: false, generation: 0, load_task: None, files: Vec::new(), focus: cx.focus_handle(), page: 0, zoom: 1.0, images: crate::core::cache::ByteCache::new(96 * 1024 * 1024), pending: Default::default(), render_errors: Default::default(), page_list: ListState::new(0, ListAlignment::Top, px(300.)), page_width: 0, fit: 1, page_input: cx.new(|cx| InputState::new(window, cx).placeholder("Page #")), active_sheet: 0, row: 0, column: 0, grid_rows: Vec::new(), grid_start: 0, visible_columns: 0..0, loaded_columns: 0..0, grid_pending: false, grid_scroll: UniformListScrollHandle::new(), status: "Read only · files stay on this computer".into() } }
+    fn new(paths: AppPaths, window: &mut Window, cx: &mut Context<Self>) -> Self { Self { history: History::load(&paths.state), paths, current: None, document: None, pages: Vec::new(), sheets: Vec::new(), format: None, loading: false, generation: 0, load_task: None, files: Vec::new(), focus: cx.focus_handle(), page: 0, zoom: 1.0, images: crate::core::cache::ByteCache::new(96 * 1024 * 1024), pending: Default::default(), render_errors: Default::default(), page_list: ListState::new(0, ListAlignment::Top, px(300.)), page_width: 0, fit: 1, page_input: cx.new(|cx| InputState::new(window, cx).placeholder("Page #")), active_sheet: 0, row: 0, column: 0, grid_rows: Vec::new(), grid_start: 0, visible_columns: 0..0, loaded_columns: 0..0, grid_pending: false, grid_scroll: UniformListScrollHandle::new(), selection: None, selected_text: String::new(), status: "Read only · files stay on this computer".into() } }
     pub fn move_page(&mut self, delta: isize, cx: &mut Context<Self>) { if let Some(page) = self.page.checked_add_signed(delta).filter(|p| *p < self.pages.len()) { self.page = page; self.page_list.scroll_to_reveal_item(page); cx.notify(); } }
     pub fn zoom_by(&mut self, factor: f32, cx: &mut Context<Self>) { self.fit = 0; self.zoom = (self.zoom * factor).clamp(0.25, 3.0); cx.notify(); }
     fn reading_controls(&self, cx: &mut Context<Self>) -> AnyElement {
@@ -99,6 +101,7 @@ impl Viewer {
         self.generation += 1; let generation = self.generation;
         self.page = 0; self.page_width = 0; self.pending.clear(); self.render_errors.clear();
         self.active_sheet = 0; self.column = 0; self.row = 0; self.grid_rows.clear(); self.grid_pending = false; self.loaded_columns = 0..0; self.grid_scroll = UniformListScrollHandle::new();
+        self.selection = None; self.selected_text.clear();
         for image in self.images.clear() { cx.drop_image(image, None); }
         self.loading = true; self.document = None; self.pages.clear(); self.sheets.clear(); self.format = None;
         self.status = "Opening document…".into(); self.current = Some(path.clone());
@@ -146,6 +149,15 @@ impl Render for Viewer {
             .on_action(cx.listener(|this, _: &NextPage, _, cx| this.move_page(1, cx)))
             .on_action(cx.listener(|this, _: &ZoomIn, _, cx| this.zoom_by(1.25, cx)))
             .on_action(cx.listener(|this, _: &ZoomOut, _, cx| this.zoom_by(0.8, cx)))
+            .on_action(cx.listener(|this, _: &CopySelection, _, cx| this.copy_selection(cx)))
+            .on_action(cx.listener(|this, _: &CellUp, _, cx| this.move_cell(-1, 0, false, cx)))
+            .on_action(cx.listener(|this, _: &CellDown, _, cx| this.move_cell(1, 0, false, cx)))
+            .on_action(cx.listener(|this, _: &CellLeft, _, cx| this.move_cell(0, -1, false, cx)))
+            .on_action(cx.listener(|this, _: &CellRight, _, cx| this.move_cell(0, 1, false, cx)))
+            .on_action(cx.listener(|this, _: &ExtendUp, _, cx| this.move_cell(-1, 0, true, cx)))
+            .on_action(cx.listener(|this, _: &ExtendDown, _, cx| this.move_cell(1, 0, true, cx)))
+            .on_action(cx.listener(|this, _: &ExtendLeft, _, cx| this.move_cell(0, -1, true, cx)))
+            .on_action(cx.listener(|this, _: &ExtendRight, _, cx| this.move_cell(0, 1, true, cx)))
             .on_drop(cx.listener(|this, paths: &ExternalPaths, _, cx| {
                 if let Some(path) = paths.paths().first() { this.open_path(path.clone(), cx); }
             }))
@@ -180,6 +192,7 @@ pub fn run() {
         gpui_component::init(cx);
         cx.bind_keys([KeyBinding::new("ctrl-o", Open, Some("DuxViewer")), KeyBinding::new("alt-left", PreviousFile, Some("DuxViewer")), KeyBinding::new("alt-right", NextFile, Some("DuxViewer")), KeyBinding::new("ctrl-h", Home, Some("DuxViewer"))]);
         cx.bind_keys([KeyBinding::new("pageup", PreviousPage, Some("DuxViewer")), KeyBinding::new("pagedown", NextPage, Some("DuxViewer")), KeyBinding::new("ctrl-=", ZoomIn, Some("DuxViewer")), KeyBinding::new("ctrl--", ZoomOut, Some("DuxViewer"))]);
+        cx.bind_keys([KeyBinding::new("ctrl-c", CopySelection, Some("DuxViewer")), KeyBinding::new("up", CellUp, Some("DuxViewer")), KeyBinding::new("down", CellDown, Some("DuxViewer")), KeyBinding::new("left", CellLeft, Some("DuxViewer")), KeyBinding::new("right", CellRight, Some("DuxViewer")), KeyBinding::new("shift-up", ExtendUp, Some("DuxViewer")), KeyBinding::new("shift-down", ExtendDown, Some("DuxViewer")), KeyBinding::new("shift-left", ExtendLeft, Some("DuxViewer")), KeyBinding::new("shift-right", ExtendRight, Some("DuxViewer"))]);
         Theme::change(ThemeMode::Light, None, cx);
         let theme = Theme::global_mut(cx);
         theme.colors.primary = rgb(0xf4c542).into();
