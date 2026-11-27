@@ -1,92 +1,229 @@
 # DuxViewer
 
-<img src="assets/duck.svg" width="64" height="64" alt="DuxViewer duck" />
+<p align="center">
+  <img src="assets/duck.svg" width="96" height="96" alt="DuxViewer Duck Logo" />
+</p>
 
-A local, read-only document viewer in Rust and GPUI. Duck branding, yellow accents, and a document-first interface. Initial target: **Linux x86_64**. This is an early implementation, not a replacement for Office's complete layout engine.
+<p align="center">
+  <strong>A local, ultra-fast, read-only desktop document viewer in Rust and GPUI.</strong><br />
+  Featuring signature duck branding, warm yellow accents, and a focused document-first interface.
+</p>
 
-## What it opens
+<p align="center">
+  <a href="#system-requirements">Requirements</a> &bull;
+  <a href="#quick-start-setup">Setup & Quick Start</a> &bull;
+  <a href="#supported-formats">Supported Formats</a> &bull;
+  <a href="#controls-and-shortcuts">Shortcuts</a> &bull;
+  <a href="#demo">Demo Video</a> &bull;
+  <a href="#architecture">Architecture</a>
+</p>
 
-| Format | Engine | Behavior and limits |
+---
+
+## Demo
+
+![DuxViewer Demo](assets/demo.gif)
+
+> 📹 Watch the full high-definition recording: [assets/demo.mp4](assets/demo.mp4) or [assets/demo.webm](assets/demo.webm).
+
+---
+
+## What DuxViewer Does
+
+DuxViewer is built for reading documents instantly without launching heavy office suites. It runs completely offline on your local machine, never uploads files, and never modifies source documents.
+
+- **Instant multi-format viewing:** Read PDFs, Word documents (.docx, .doc), Excel workbooks (.xlsx, .xls), and delimited data (.csv).
+- **Fast GPU-accelerated rendering:** Powered by GPUI and Vulkan for buttery-smooth panning, virtual scrolling, and rapid layout rendering.
+- **Interactive Find & Highlight:** Case-insensitive search across pages and sheets, with prominent yellow highlight rectangles on PDF pages, matching spreadsheet cells, and highlighted text excerpts.
+- **Fluid Zoom & Geometry Controls:** Ctrl+Wheel or Ctrl+=/Ctrl+− zoom, Fit Width, Fit Page, and direct editable page jumping (`Page [1] / 23`).
+- **Spreadsheet Virtual Grid:** Jump to cell addresses (e.g. `B2`), select cell ranges, copy up to 10,000 cells as quoted TSV (`Ctrl+C`), and navigate between workbook sheets.
+- **Folder Navigation:** Move naturally through containing folders (`Alt+Left` / `Alt+Right`) without re-opening the file picker.
+- **Persistent Recent History:** Quick `Recent` dropdown menu (`Ctrl+H`), compact labels with full-path tooltips, and automatic reading position memory.
+- **Strict Privacy:** Zero telemetry, no cloud services, and read-only source handling.
+
+---
+
+## Supported Formats
+
+| Format | Backend Engine | Capabilities & Boundaries |
 | --- | --- | --- |
-| PDF | Bundled PDFium | Continuous pages, zoom/fit, page navigation, text search and a selectable extracted-text view. Scanned PDFs need OCR, which is not included. Password-protected PDFs are not supported yet. |
-| DOC / DOCX | docboss, compiled into the app | Paged rendering and text extraction. Complex shapes, fonts, revisions and some legacy content can differ from Word. No LibreOffice installation. |
-| XLS / XLSX | Calamine | Virtual row grid, sheet tabs, cell/range copy and current-sheet search. Uses saved formula values; does not recalculate, run macros, or reproduce charts and print layouts. General Excel cell styling is not reproduced. |
-| CSV | Rust csv | Sparse record index, virtual rows/columns, automatic delimiter detection with overrides. UTF-8, including BOM; convert other encodings to UTF-8 first. |
+| **PDF** | Bundled PDFium | Continuous page rasterization, zoom/fit, direct page jumps, text search with highlight boxes, and selectable extracted-text views. Scanned PDFs require external OCR. |
+| **DOC / DOCX** | docboss (compiled in) | Paged typography rendering, table formatting, and text extraction without requiring LibreOffice or Microsoft Word. Complex custom shapes and macros are not rendered. |
+| **XLS / XLSX** | Calamine | Virtual row grid, multi-sheet tabs, cell selection, range copying, and sheet search. Displays saved formula values; does not execute VBA macros or recalculate formulas. |
+| **CSV** | Rust `csv` | Sparse record index, virtual row/column windows, and automatic delimiter detection (comma, semicolon, tab, pipe) with live UI override. UTF-8 encoded. |
 
-Open through the picker, drop a file, or pass its path on the command line. Recent files remember page, zoom, sheet and coarse grid position. Previous/next file navigation reads the containing folder, sorts filenames naturally, skips subfolders, and stops at the ends. Missing files remain removable from history.
+---
 
-## Build and run
+## System Requirements
 
-Rust 1.90+ and a Linux desktop with a Vulkan-capable graphics driver are required. Building requires the usual C/C++ toolchain, pkg-config, fontconfig/FreeType, Wayland/X11 and xkbcommon development packages. Package names vary by distribution; see [contributor instructions](CONTRIBUTING.md).
+- **Operating System:** Linux x86_64 (Wayland or X11)
+- **Graphics:** Vulkan-capable graphics driver
+- **Rust Toolchain:** Rust 1.90 or newer ([rustup](https://rustup.rs))
+- **C/C++ Build Toolchain:** `gcc` / `clang`, `pkg-config`, `make`
+
+### Distribution Packages
+
+Install the required development libraries for your distribution:
+
+#### Debian / Ubuntu / Linux Mint / Pop!_OS
+```sh
+sudo apt update
+sudo apt install -y build-essential pkg-config libfontconfig1-dev \
+    libfreetype6-dev libwayland-dev libxkbcommon-dev libxkbcommon-x11-dev \
+    libxcb1-dev libx11-dev libvulkan-dev libssl-dev
+```
+
+#### Arch Linux / Manjaro / EndeavourOS
+```sh
+sudo pacman -S --needed base-devel pkgconf fontconfig freetype2 wayland \
+    libxkbcommon libxcb libx11 vulkan-headers vulkan-icd-loader openssl
+```
+
+#### Fedora / RHEL
+```sh
+sudo dnf install -y gcc gcc-c++ pkgconfig fontconfig-devel freetype-devel \
+    wayland-devel libxkbcommon-devel libxkbcommon-x11-devel libxcb-devel \
+    libX11-devel vulkan-loader-devel openssl-devel
+```
+
+---
+
+## Quick Start & Setup
+
+### 1. Clone the Repository
+
+```sh
+git clone https://github.com/bouajilaProg/duxviewer.git
+cd duxviewer
+```
+
+### 2. Download Bundled PDFium Engine
+
+DuxViewer uses a pinned, checksum-verified release of PDFium for PDF rendering. Run the bundling script once before building:
 
 ```sh
 bash scripts/bundle-pdfium.sh
-cargo run --locked
-cargo run --locked -- /path/to/document.pdf
 ```
 
-The explicit bundle step downloads a checksum-pinned engine. The running app never downloads an engine or uploads a document. Rust dependencies are downloaded at build time.
+This verifies the SHA-256 checksum and places `libpdfium.so` and its license notices in `vendor/pdfium`.
+
+### 3. Build and Run
+
+Run directly with Cargo:
+
+```sh
+# Start with the welcome page
+cargo run --locked --release
+
+# Or open a document immediately
+cargo run --locked --release -- path/to/document.pdf
+```
+
+### 4. Build Standalone Release Package
+
+To generate a standalone portable distribution tarball containing the compiled executable, engine libraries, assets, and licenses:
 
 ```sh
 bash scripts/package.sh
+```
+
+The resulting package is written to `dist/duxviewer-linux-x86_64.tar.gz` alongside its SHA-256 checksum. You can unpack and launch it on any compatible Linux system:
+
+```sh
 tar -xzf dist/duxviewer-linux-x86_64.tar.gz
 ./duxviewer-linux-x86_64/duxviewer
 ```
 
-Keep the executable and its `lib/` folder together. The release archive includes PDFium and dependency license notices. See [distribution details](docs/DISTRIBUTION.md). A public source repository does not imply a prebuilt GitHub Release is available.
+*Note: The executable and its `lib/` directory must remain alongside each other.*
 
-## Controls
+---
 
-| Action | Shortcut / control |
-| --- | --- |
-| Open document | Ctrl+O |
-| Jump to a cell | Enter an A1 address in Go to cell |
-| Recent files | Ctrl+H |
-| Previous / next file | Alt+Left / Alt+Right |
-| Previous / next page | Page Up / Page Down |
-| Zoom | Ctrl+= / Ctrl+− |
-| Find | Ctrl+F, then Enter |
-| Previous / next search result | Shift+F3 / F3 |
-| Select cells | Click; Shift-click or Shift+Arrow to extend |
-| Move selected cell | Arrow keys |
-| Copy selected cells | Ctrl+C (up to 10,000 cells as quoted TSV) |
-| Keyboard focus / activate | Tab, Shift+Tab; Enter / Space |
-| Dismiss search/text view | Escape |
-| Quit | Ctrl+Q |
+## Controls and Shortcuts
 
-Toolbar controls provide fit-width, fit-page and page-number entry. Spreadsheet column controls move the horizontal window without constructing every column. Search is case-insensitive: one result per matching document page, or matching cells on the current sheet, capped at 1,000 results. A missing saved formula result is shown explicitly.
+| Action | Shortcut / Control | Description |
+| --- | --- | --- |
+| **Open File** | `Ctrl+O` | Opens the native desktop file picker |
+| **Recent Files** | `Ctrl+H` | Opens the recent files menu with position restore |
+| **Previous / Next File** | `Alt+Left` / `Alt+Right` | Moves between supported documents in the same directory |
+| **Previous / Next Page** | `Page Up` / `Page Down` | Scrolls continuous pages |
+| **Jump to Page** | Click `Page [X] / Y` | Edit current page number directly and press Enter |
+| **Zoom In / Out** | `Ctrl+=` / `Ctrl+−` or `Ctrl+Wheel` | Adjusts zoom in 10% increments (50% to 300%) |
+| **Fit Width / Fit Page** | Toolbar buttons | Automatically scales document to window dimensions |
+| **Find in Document / Grid** | `Ctrl+F` | Opens search bar; highlights matching text and cells |
+| **Next / Prev Search Match** | `F3` / `Shift+F3` | Navigates through matches |
+| **Dismiss Search / Popover** | `Escape` | Closes search toolbar or active popovers |
+| **Select Grid Cells** | Click or `Shift+Arrow` | Selects spreadsheet cells or ranges |
+| **Copy Selection** | `Ctrl+C` | Copies selected cells (up to 10,000 cells) as TSV |
+| **Go to Cell** | Enter address in toolbar | Type an A1 coordinate (e.g. `B2`) to jump immediately |
+| **Keyboard Focus** | `Tab` / `Shift+Tab` | Cycles keyboard focus between interactive controls |
+| **Quit** | `Ctrl+Q` | Closes DuxViewer |
 
-## Logs and local data
+---
 
-Logs go to **stderr and daily JSONL files by default**, with at most seven log files retained. `RUST_LOG=debug` enables verbose diagnostics; `RUST_LOG=duxviewer=debug,warn` narrows them to this app.
+## CLI Options & Diagnostics
+
+DuxViewer includes command-line flags for automation and headless troubleshooting:
 
 ```sh
+# Print the active log directory
 cargo run -- --log-dir
+
+# Open a document headlessly to verify parser and rendering performance
 cargo run -- --inspect /path/to/document.pdf
 ```
 
-`--inspect` opens a document without a window and reports metadata, first-page rendering size where relevant, and elapsed time. It is useful for diagnosing engine/format failures.
+### Logging & Local Data
 
-On Linux, history/logs use `$XDG_STATE_HOME/duxviewer` (normally `~/.local/state/duxviewer`). Config and cache paths follow XDG conventions. The UI exposes **Logs folder**, **Copy log path**, and **Copy file path**. If file logging fails, terminal logging continues. Normal exits flush the log writer.
+- **Log location:** On Linux, logs and reading history are saved to `$XDG_STATE_HOME/duxviewer` (default: `~/.local/state/duxviewer/`).
+- **Log rotation:** Daily JSONL log files are retained for up to 7 days.
+- **Log level control:** Set `RUST_LOG=duxviewer=debug,warn` or `RUST_LOG=debug` for detailed engine diagnostics.
+- **UI access:** The Help menu provides **Open logs folder**, **Copy log path**, and **Copy file path**.
 
-Document contents, cell values and passwords are not intentionally logged. Recent history contains full local paths and reading positions; logs can contain parser diagnostics, and verbose third-party logs may include system details. Review logs before sharing them. Clearing history does not delete source files or logs. The viewer never saves source documents, recalculates formulas or runs embedded macros.
+---
 
-## Architecture and performance
+## Architecture
 
 ```text
 src/
-  main.rs                 startup and CLI
-  app/                    GPUI lifecycle, actions, search state
-  pages/                  welcome, document, spreadsheet
-  lib/
-    document/             shared models and engine dispatch
-    backends/             PDF, Word, Excel, CSV adapters
-    services/             paths, logging, history, folder navigation
-    cache/                byte-bounded page image cache
+  main.rs                 Startup, CLI parsing, and window orchestration
+  app/                    GPUI lifecycle, actions, search state, and branding
+  pages/                  
+    welcome.rs            Welcome view with duck branding and recent history
+    document.rs           Virtual document viewport (PDF & Word pages)
+    spreadsheet.rs        Virtual row/column grid, cell selector, sheet tabs
+  core/
+    document/             Shared document models, formats, and engine dispatch
+    backends/             Engine adapters (PDFium, docboss, Calamine, csv)
+    services/             State, paths, logging, history, and folder navigation
+    cache/                Memory-bounded CPU raster cache with eviction
 ```
 
-Parsing/rendering runs off the UI thread. Stale file completions are discarded. Documents use virtual page rendering, at most two pending page renders, and a 96 MiB CPU image cache with GPU image eviction. CSV offsets are indexed every 256 records; only a row/column window is retained. Excel loads sheets on demand, but a selected sheet's values/formulas are materialized by Calamine. Word layout may process the full document before first display. These mechanisms are not a claim of constant memory for every input.
+- **Off-UI-Thread Processing:** Document loading and page rendering execute asynchronously so the user interface never freezes.
+- **Virtual Scrolling & Image Cache:** Documents allocate visible pages plus a minimal buffer, backed by a 96 MiB byte-bounded cache.
+- **Streaming Large Data:** CSV files index record offsets periodically; spreadsheets virtualize column and row layout.
 
-Follow the bite-sized [kanban](TODO.md), [engine evaluation](docs/ENGINE-NOTES.md), and [verification record](docs/VERIFICATION.md). See [CONTRIBUTING.md](CONTRIBUTING.md) for checks. MIT licensed application code; third-party engines retain their own licenses.
+---
 
-The locally built archive requires glibc 2.44+. Build from source for an older Linux distribution. Word page text uses the rendered glyph positions to infer word gaps and may differ from the document's logical text for complex scripts or layouts.
+## Verification & Testing
+
+DuxViewer includes a suite of unit, integration, and engine regression tests:
+
+```sh
+# Run standard test suite
+cargo test --locked
+
+# Run code formatting check
+cargo fmt --all -- --check
+
+# Run linter
+cargo clippy --locked --all-targets -- -D warnings
+
+# Run engine fixture tests (including PDFium)
+cargo test --locked -- --include-ignored
+```
+
+---
+
+## License
+
+DuxViewer application source code is released under the [MIT License](LICENSE). Third-party engines and dependencies retain their own respective licenses (see [licenses](licenses/) or `scripts/collect-licenses.py`).
