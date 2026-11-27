@@ -67,6 +67,7 @@ pub struct Viewer {
     pub loading: bool,
     pub generation: u64,
     load_task: Option<Task<()>>,
+    folder_watch: Option<Task<()>>,
     pub files: Vec<PathBuf>,
     pub focus: FocusHandle,
     pub page: usize,
@@ -106,6 +107,7 @@ impl Viewer {
             loading: false,
             generation: 0,
             load_task: None,
+            folder_watch: None,
             files: Vec::new(),
             focus: cx.focus_handle(),
             page: 0,
@@ -267,6 +269,38 @@ impl Viewer {
                 match result { Ok(Some(path)) => this.open_path(path, cx), Ok(None) => { this.status = "No neighboring file. The folder may have changed; reopen the document to refresh.".into(); cx.notify(); }, Err(error) => { this.status = format!("{error:#}"); cx.notify(); } }
             });
         }).detach();
+    }
+    fn watch_folder(&mut self, cx: &mut Context<Self>) {
+        self.folder_watch = Some(cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor()
+                    .timer(std::time::Duration::from_secs(2))
+                    .await;
+                let Ok((path, generation)) =
+                    this.update(cx, |this, _| (this.current.clone(), this.generation))
+                else {
+                    break;
+                };
+                let Some(path) = path else {
+                    continue;
+                };
+                let worker = cx
+                    .background_executor()
+                    .spawn(async move { folder::scan(&path) });
+                if let Ok(files) = worker.await
+                    && this
+                        .update(cx, |this, cx| {
+                            if this.generation == generation && this.files != files {
+                                this.files = files;
+                                cx.notify();
+                            }
+                        })
+                        .is_err()
+                {
+                    break;
+                }
+            }
+        }));
     }
     fn home(&mut self, cx: &mut Context<Self>) {
         self.save_position();
@@ -648,7 +682,10 @@ pub fn run(initial_path: Option<PathBuf>) {
                         }
                         viewer
                     });
-                    viewer.update(cx, |viewer, _| viewer.focus.focus(window));
+                    viewer.update(cx, |viewer, cx| {
+                        viewer.focus.focus(window);
+                        viewer.watch_folder(cx);
+                    });
                     cx.new(|cx| Root::new(viewer, window, cx))
                 },
             ) {
