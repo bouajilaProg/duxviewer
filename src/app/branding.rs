@@ -35,10 +35,13 @@ fn duck_image() -> Arc<RenderImage> {
     DUCK.clone()
 }
 
-#[cfg(test)] mod tests {
+#[cfg(test)]
+mod tests {
     use super::*;
-    #[test] fn duck_brand_uses_yellow_in_bgra_order() {
-        let image = duck_image(); let pixels = image.as_bytes(0).unwrap();
+    #[test]
+    fn duck_brand_uses_yellow_in_bgra_order() {
+        let image = duck_image();
+        let pixels = image.as_bytes(0).unwrap();
         let offset = (70 * 96 + 40) * 4;
         assert_eq!(&pixels[offset..offset + 4], &[0x42, 0xc5, 0xf4, 0xff]);
     }

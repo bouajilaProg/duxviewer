@@ -1742,6 +1742,7 @@ dependencies = [
  "csv",
  "directories",
  "docboss-core",
+ "docboss-layout",
  "docboss-pages",
  "docboss-render",
  "gpui",
