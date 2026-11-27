@@ -1,4 +1,4 @@
-use crate::core::document::{PagePixels, PageSize};
+use crate::core::document::{PagePixels, PageSize, SearchRect};
 use anyhow::{Context, Result, anyhow, ensure};
 use pdfium_render::prelude::*;
 use std::{
@@ -9,6 +9,7 @@ use std::{
 enum Request {
     Render(usize, u32, mpsc::Sender<Result<PagePixels>>),
     Text(usize, mpsc::Sender<Result<String>>),
+    Search(usize, String, mpsc::Sender<Result<Vec<SearchRect>>>),
 }
 pub struct PdfDocument {
     requests: mpsc::Sender<Request>,
@@ -103,6 +104,28 @@ impl PdfDocument {
                                     Ok(doc.pages().get(i32::try_from(index)?)?.text()?.all())
                                 })());
                             }
+                            Request::Search(index, query, reply) => {
+                                let _ = reply.send((|| {
+                                    let page = doc.pages().get(i32::try_from(index)?)?;
+                                    let text = page.text()?;
+                                    let search = text.search(&query, &PdfSearchOptions::new())?;
+                                    let mut rectangles = Vec::new();
+                                    for result in
+                                        search.iter(PdfSearchDirection::SearchForward).take(1000)
+                                    {
+                                        for segment in result.iter() {
+                                            let bounds = segment.bounds();
+                                            rectangles.push(SearchRect {
+                                                x: bounds.left().value,
+                                                y: page.height().value - bounds.top().value,
+                                                width: bounds.width().value,
+                                                height: bounds.height().value,
+                                            });
+                                        }
+                                    }
+                                    Ok(rectangles)
+                                })());
+                            }
                         }
                     }
                     Ok(())
@@ -131,11 +154,39 @@ impl PdfDocument {
         self.requests.send(Request::Text(index, reply))?;
         result.recv().context("PDF text worker stopped")?
     }
+    pub fn search_rects(&self, index: usize, query: &str) -> Result<Vec<SearchRect>> {
+        let (reply, result) = mpsc::channel();
+        self.requests
+            .send(Request::Search(index, query.into(), reply))?;
+        result.recv().context("PDF search worker stopped")?
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    #[ignore = "requires bundled PDFium"]
+    fn finds_visible_search_rectangles() {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/sample.pdf");
+        let document = PdfDocument::open(&path).unwrap();
+        let matches = document.search_rects(0, "DUCK").unwrap();
+        assert!(!matches.is_empty());
+        let page = &document.pages[0];
+        for rect in matches {
+            assert!(rect.width > 0. && rect.height > 0.);
+            assert!(rect.x >= 0. && rect.y >= 0.);
+            assert!(rect.x + rect.width <= page.width);
+            assert!(rect.y + rect.height <= page.height);
+        }
+        assert!(
+            document
+                .search_rects(0, "not-present-918273")
+                .unwrap()
+                .is_empty()
+        );
+        assert!(document.search_rects(usize::MAX, "duck").is_err());
+    }
     #[test]
     #[ignore = "requires bundled PDFium"]
     fn renders_pdf_and_rejects_invalid_page() {

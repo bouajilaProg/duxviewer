@@ -199,6 +199,7 @@ impl Viewer {
                             .children(this.visible_columns.clone().enumerate().map(|(offset, column)| {
                                 let cell = Cell { row, column }; let value = data.and_then(|r| r.get(offset)).cloned().unwrap_or_default();
                                 grid_cell(value.clone(), 160.).id(SharedString::from(format!("cell-{row}-{column}"))).cursor_pointer()
+                                    .when(this.search.hits.iter().any(|hit| hit.cell == Some(cell)), |d| d.bg(rgb(0xfff1b8)))
                                     .when(this.is_selected(cell), |d| d.bg(rgb(0xf4c542)))
                                     .hover(|d| d.border_color(rgb(0x66551f)))
                                     .on_mouse_down(MouseButton::Left, cx.listener(move |this, event: &MouseDownEvent, window, cx| {

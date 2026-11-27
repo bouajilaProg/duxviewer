@@ -43,6 +43,15 @@ pub struct PagePixels {
     pub rgba: Vec<u8>,
 }
 
+/// A search rectangle in page coordinates, measured from the top left.
+#[derive(Clone, Debug)]
+pub struct SearchRect {
+    pub x: f32,
+    pub y: f32,
+    pub width: f32,
+    pub height: f32,
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct Sheet {
     pub name: String,

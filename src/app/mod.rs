@@ -150,6 +150,9 @@ impl Viewer {
             |this, _, event: &gpui_component::input::InputEvent, cx| {
                 if matches!(event, gpui_component::input::InputEvent::PressEnter { .. }) {
                     this.start_search(cx);
+                } else if matches!(event, gpui_component::input::InputEvent::Change) {
+                    this.search.cancel();
+                    cx.notify();
                 }
             },
         )

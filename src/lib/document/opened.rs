@@ -91,6 +91,12 @@ impl OpenedDocument {
             _ => bail!("Use grid search for spreadsheets"),
         }
     }
+    pub fn search_rects(&self, index: usize, query: &str) -> Result<Vec<super::SearchRect>> {
+        match &self.engine {
+            Engine::Pdf(document) => document.search_rects(index, query),
+            _ => Ok(Vec::new()),
+        }
+    }
     pub fn rows(&self, rows: Range<usize>, columns: Range<usize>) -> Result<Vec<Row>> {
         match &self.engine {
             Engine::Csv(d) => Ok(d

@@ -114,6 +114,25 @@ impl Viewer {
         } else {
             page = page.child(div().p_6().child(format!("Rendering page {}…", index + 1)));
         }
+        let scale = width / size.width;
+        for hit in self
+            .search
+            .hits
+            .iter()
+            .filter(|hit| hit.page == Some(index))
+        {
+            for rect in &hit.rectangles {
+                page = page.child(
+                    div()
+                        .absolute()
+                        .left(px(rect.x * scale))
+                        .top(px(rect.y * scale))
+                        .w(px(rect.width * scale))
+                        .h(px(rect.height * scale))
+                        .bg(rgba(0xffd43b66)),
+                );
+            }
+        }
         div()
             .w_full()
             .flex()

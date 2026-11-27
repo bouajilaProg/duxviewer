@@ -1,5 +1,5 @@
 use super::Viewer;
-use crate::core::document::Cell;
+use crate::core::document::{Cell, SearchRect};
 use gpui::{prelude::*, *};
 use gpui_component::{
     Disableable,
@@ -11,11 +11,85 @@ use std::sync::{
     atomic::{AtomicU64, Ordering},
 };
 
+// Preserve original UTF-8 byte boundaries even when case folding expands a
+// character (for example, capital dotted I).
+fn match_ranges(text: &str, query: &str) -> Vec<std::ops::Range<usize>> {
+    if query.is_empty() {
+        return Vec::new();
+    }
+    let mut folded = String::new();
+    let mut boundaries = Vec::new();
+    for (start, character) in text.char_indices() {
+        let lower = character.to_lowercase().to_string();
+        boundaries.extend(std::iter::repeat_n(
+            (start, start + character.len_utf8()),
+            lower.len(),
+        ));
+        folded.push_str(&lower);
+    }
+    let query = query.to_lowercase();
+    let mut ranges: Vec<_> = folded
+        .match_indices(&query)
+        .map(|(start, _)| boundaries[start].0..boundaries[start + query.len() - 1].1)
+        .collect();
+    ranges.dedup();
+    ranges
+}
+
+fn match_preview(text: &str, query: &str) -> String {
+    let Some(found) = match_ranges(text, query).into_iter().next() else {
+        return text.chars().take(160).collect();
+    };
+    let start = text[..found.start]
+        .char_indices()
+        .rev()
+        .nth(40)
+        .map_or(0, |(i, _)| i);
+    let end = text[found.end..]
+        .char_indices()
+        .nth(80)
+        .map_or(text.len(), |(i, _)| found.end + i);
+    format!(
+        "{}{}{}",
+        if start > 0 { "…" } else { "" },
+        text[start..end].replace(['\n', '\r'], " "),
+        if end < text.len() { "…" } else { "" }
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{match_preview, match_ranges};
+    #[test]
+    fn highlights_preserve_unicode_byte_boundaries() {
+        let text = "İ duck DUCK 🦆";
+        let ranges = match_ranges(text, "duck");
+        assert_eq!(
+            ranges.iter().map(|r| &text[r.clone()]).collect::<Vec<_>>(),
+            vec!["duck", "DUCK"]
+        );
+        assert_eq!(&text[match_ranges(text, "i")[0].clone()], "İ");
+        assert!(match_ranges(text, "").is_empty());
+    }
+    #[test]
+    fn preview_includes_matches_beyond_the_start_of_a_page() {
+        let text = format!(
+            "{} needle {}",
+            "context ".repeat(100),
+            "suffix ".repeat(100)
+        );
+        let preview = match_preview(&text, "NEEDLE");
+        assert!(preview.contains("needle"));
+        assert!(preview.chars().count() < 160);
+    }
+}
+
 #[derive(Clone)]
 pub struct SearchHit {
     pub page: Option<usize>,
     pub cell: Option<Cell>,
     pub preview: String,
+    pub rectangles: Vec<SearchRect>,
 }
 
 pub struct SearchUi {
@@ -25,6 +99,8 @@ pub struct SearchUi {
     pub busy: bool,
     pub epoch: Arc<AtomicU64>,
     pub page_text: Option<String>,
+    pub term: String,
+    pub completed: bool,
 }
 impl SearchUi {
     pub fn new(window: &mut Window, cx: &mut Context<Viewer>) -> Self {
@@ -35,6 +111,8 @@ impl SearchUi {
             busy: false,
             epoch: Arc::new(AtomicU64::new(0)),
             page_text: None,
+            term: String::new(),
+            completed: false,
         }
     }
     pub fn cancel(&mut self) {
@@ -42,6 +120,8 @@ impl SearchUi {
         self.busy = false;
         self.hits.clear();
         self.page_text = None;
+        self.term.clear();
+        self.completed = false;
     }
 }
 impl Viewer {
@@ -97,13 +177,41 @@ impl Viewer {
                         .on_click(cx.listener(|this, _, _, cx| this.show_page_text(cx))),
                 )
             })
-            .child(if self.search.hits.is_empty() {
+            .child(if self.search.completed && self.search.hits.is_empty() {
+                "No matches".into()
+            } else if self.search.hits.is_empty() {
                 String::new()
             } else {
                 format!(
-                    "{} / {} results (limit 1000)",
+                    "{} / {} matching {} (limit 1000)",
                     self.search.cursor + 1,
-                    self.search.hits.len()
+                    self.search.hits.len(),
+                    if self.pages.is_empty() {
+                        "cells"
+                    } else {
+                        "pages"
+                    }
+                )
+            })
+            .when_some(self.search.hits.get(self.search.cursor), |bar, hit| {
+                let highlights = match_ranges(&hit.preview, &self.search.term)
+                    .into_iter()
+                    .map(|range| {
+                        (
+                            range,
+                            HighlightStyle {
+                                background_color: Some(rgb(0xffe58a).into()),
+                                color: Some(rgb(0x24231f).into()),
+                                ..Default::default()
+                            },
+                        )
+                    });
+                bar.child(
+                    div()
+                        .w_full()
+                        .min_w_0()
+                        .text_size(px(13.))
+                        .child(StyledText::new(hit.preview.clone()).with_highlights(highlights)),
                 )
             })
             .into_any_element()
@@ -119,6 +227,7 @@ impl Viewer {
             return;
         };
         self.search.cancel();
+        self.search.term = query.clone();
         self.search.busy = true;
         let epoch = self.search.epoch.clone();
         let ticket = epoch.load(Ordering::Relaxed);
@@ -134,11 +243,16 @@ impl Viewer {
                     .lock()
                     .map_err(|_| anyhow::anyhow!("Document worker failed"))?
                     .text(page)?;
-                if text.to_lowercase().contains(&query) {
+                let rectangles = document
+                    .lock()
+                    .map_err(|_| anyhow::anyhow!("Document worker failed"))?
+                    .search_rects(page, &query)?;
+                if !rectangles.is_empty() || !match_ranges(&text, &query).is_empty() {
                     hits.push(SearchHit {
                         page: Some(page),
                         cell: None,
-                        preview: text.chars().take(160).collect(),
+                        preview: match_preview(&text, &query),
+                        rectangles,
                     });
                 }
                 if hits.len() >= 1000 {
@@ -167,7 +281,8 @@ impl Viewer {
                                             row: row + r,
                                             column: column + c,
                                         }),
-                                        preview: value.chars().take(160).collect(),
+                                        preview: match_preview(&value, &query),
+                                        rectangles: Vec::new(),
                                     });
                                 }
                                 if hits.len() >= 1000 {
@@ -185,6 +300,7 @@ impl Viewer {
             let _ = this.update(cx, |this, cx| {
                 if this.search.epoch.load(Ordering::Relaxed) != ticket { return; }
                 this.search.busy = false;
+                this.search.completed = result.is_ok();
                 match result { Ok(hits) => { this.search.hits = hits; this.search.cursor = 0; if this.search.hits.is_empty() { this.status = "No matching text. Scanned PDFs require OCR, which is not included.".into(); } else { this.search_result(0, cx); } }, Err(error) => this.status = format!("Search failed: {error:#}") }
                 cx.notify();
             });
@@ -204,7 +320,15 @@ impl Viewer {
             self.search.page_text = None;
             self.page_list.scroll_to(ListOffset {
                 item_ix: page,
-                offset_in_item: px(0.),
+                offset_in_item: px(hit
+                    .rectangles
+                    .first()
+                    .and_then(|rect| {
+                        self.pages.get(page).map(|size| {
+                            (rect.y * self.page_width as f32 / size.width - 48.).max(0.)
+                        })
+                    })
+                    .unwrap_or(0.)),
             });
         }
         if let Some(cell) = hit.cell {
