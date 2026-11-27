@@ -3,6 +3,7 @@ use gpui_component::{Root, Theme, ThemeMode};
 use crate::core::services::{paths::AppPaths, history::History};
 use std::{borrow::Cow, path::PathBuf};
 use crate::core::document::opened::OpenedDocument;
+use crate::core::document::{PageSize, Sheet, Format};
 use std::sync::{Arc, Mutex};
 
 struct Assets;
@@ -17,9 +18,15 @@ pub struct Viewer {
     pub current: Option<PathBuf>,
     pub status: String,
     pub document: Option<Arc<Mutex<OpenedDocument>>>,
+    pub pages: Vec<PageSize>,
+    pub sheets: Vec<Sheet>,
+    pub format: Option<Format>,
+    pub loading: bool,
+    pub generation: u64,
+    load_task: Option<Task<()>>,
 }
 impl Viewer {
-    fn new(paths: AppPaths) -> Self { Self { history: History::load(&paths.state), paths, current: None, document: None, status: "Read only · files stay on this computer".into() } }
+    fn new(paths: AppPaths) -> Self { Self { history: History::load(&paths.state), paths, current: None, document: None, pages: Vec::new(), sheets: Vec::new(), format: None, loading: false, generation: 0, load_task: None, status: "Read only · files stay on this computer".into() } }
     pub fn open_dialog(&mut self, cx: &mut Context<Self>) {
         let task = cx.prompt_for_paths(PathPromptOptions { files: true, directories: false, multiple: false, prompt: Some("Open document".into()) });
         cx.spawn(async move |this, cx| {
@@ -31,15 +38,33 @@ impl Viewer {
         }).detach();
     }
     pub fn open_path(&mut self, path: PathBuf, cx: &mut Context<Self>) {
-        let result = path.canonicalize().map_err(anyhow::Error::from).and_then(|path| Ok((OpenedDocument::open(&path, None)?, path)));
-        match result {
-            Ok((document, path)) => {
-                self.status = format!("Opened {}", path.display());
-                if let Err(error) = self.history.touch(&path) { tracing::warn!(%error, "History could not be saved"); }
-                self.current = Some(path); self.document = Some(Arc::new(Mutex::new(document)));
-            }
-            Err(error) => { self.status = format!("{error:#}"); tracing::warn!(%error, "Cannot open document"); }
-        }
+        self.generation += 1; let generation = self.generation;
+        self.loading = true; self.document = None; self.pages.clear(); self.sheets.clear(); self.format = None;
+        self.status = "Opening document…".into(); self.current = Some(path.clone());
+        let worker = cx.background_executor().spawn(async move {
+            let started = std::time::Instant::now();
+            let path = path.canonicalize()?;
+            let document = OpenedDocument::open(&path, None)?;
+            tracing::info!(elapsed_ms = started.elapsed().as_millis() as u64, format = ?document.format, "Document opened");
+            anyhow::Ok((document, path))
+        });
+        self.load_task = Some(cx.spawn(async move |this, cx| {
+            let result = worker.await;
+            let _ = this.update(cx, |this, cx| {
+                if this.generation != generation { return; }
+                this.loading = false;
+                match result {
+                    Ok((document, path)) => {
+                        this.pages = document.pages(); this.sheets = document.sheets(); this.format = Some(document.format);
+                        this.status = "Read only".into();
+                        if let Err(error) = this.history.touch(&path) { tracing::warn!(%error, "History could not be saved"); }
+                        this.current = Some(path); this.document = Some(Arc::new(Mutex::new(document)));
+                    }
+                    Err(error) => { this.status = format!("Cannot open document: {error:#}. Choose another file or retry."); tracing::warn!(%error, "Cannot open document"); }
+                }
+                cx.notify();
+            });
+        }));
         cx.notify();
     }
 }
@@ -51,7 +76,9 @@ impl Render for Viewer {
                 if let Some(path) = paths.paths().first() { this.open_path(path.clone(), cx); }
             }))
             .text_size(px(14.)).flex().flex_col()
-            .child(div().flex_1().min_h_0().child(self.welcome(cx)))
+            .child(div().flex_1().min_h_0().child(if self.loading {
+                div().p_8().child("Opening document… You can open another file while this finishes.").into_any_element()
+            } else { self.welcome(cx) }))
             .child(div().p_3().border_t_1().border_color(rgb(0xd8d4c9)).child(self.status.clone()))
     }
 }
