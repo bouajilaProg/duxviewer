@@ -2,10 +2,13 @@ use gpui::{prelude::*, *};
 use gpui_component::{button::Button, input::{Input, InputState}, Disableable};
 use std::sync::{Arc, atomic::{AtomicU64, Ordering}};
 use super::Viewer;
+use crate::core::document::Cell;
+
+pub struct SearchHit { pub page: Option<usize>, pub cell: Option<Cell>, pub preview: String }
 
 pub struct SearchUi {
     pub query: Entity<InputState>,
-    pub hits: Vec<(usize, String)>,
+    pub hits: Vec<SearchHit>,
     pub cursor: usize,
     pub busy: bool,
     pub epoch: Arc<AtomicU64>,
@@ -26,7 +29,8 @@ impl Viewer {
             .child(Button::new("previous-result").label("Previous result").disabled(self.search.hits.is_empty()).on_click(cx.listener(|this, _, _, cx| this.search_result(-1, cx))))
             .child(Button::new("next-result").label("Next result").disabled(self.search.hits.is_empty()).on_click(cx.listener(|this, _, _, cx| this.search_result(1, cx))))
             .when(!self.pages.is_empty(), |d| d.child(Button::new("page-text").label("Page text").on_click(cx.listener(|this, _, _, cx| this.show_page_text(cx)))))
-            .child(if self.search.hits.is_empty() { String::new() } else { format!("{} / {} matching pages", self.search.cursor + 1, self.search.hits.len()) })
+            .child(if self.search.hits.is_empty() { String::new() } else { format!("{} / {} results (limit 1000)", self.search.cursor + 1, self.search.hits.len()) })
+            .when(!self.sheets.is_empty(), |d| d.child("Search current sheet"))
             .into_any_element()
     }
     pub fn start_search(&mut self, cx: &mut Context<Self>) {
@@ -36,13 +40,28 @@ impl Viewer {
         self.search.cancel(); self.search.busy = true;
         let epoch = self.search.epoch.clone(); let ticket = epoch.load(Ordering::Relaxed);
         let pages = self.pages.len();
+        let sheet = self.sheets.get(self.active_sheet).cloned();
         let worker = cx.background_executor().spawn(async move {
             let mut hits = Vec::new();
             for page in 0..pages {
                 if epoch.load(Ordering::Relaxed) != ticket { break; }
                 let text = document.lock().map_err(|_| anyhow::anyhow!("Document worker failed"))?.text(page)?;
-                if text.to_lowercase().contains(&query) { hits.push((page, text.chars().take(160).collect::<String>())); }
+                if text.to_lowercase().contains(&query) { hits.push(SearchHit { page: Some(page), cell: None, preview: text.chars().take(160).collect() }); }
                 if hits.len() >= 1000 { break; }
+            }
+            if let Some(sheet) = sheet {
+                'scan: for row in (0..sheet.rows).step_by(128) {
+                    for column in (0..sheet.columns).step_by(64) {
+                        if epoch.load(Ordering::Relaxed) != ticket { break 'scan; }
+                        let rows = document.lock().map_err(|_| anyhow::anyhow!("Document worker failed"))?.rows(row..(row + 128).min(sheet.rows), column..(column + 64).min(sheet.columns))?;
+                        for (r, values) in rows.into_iter().enumerate() {
+                            for (c, value) in values.into_iter().enumerate() {
+                                if value.to_lowercase().contains(&query) { hits.push(SearchHit { page: None, cell: Some(Cell { row: row + r, column: column + c }), preview: value.chars().take(160).collect() }); }
+                                if hits.len() >= 1000 { break 'scan; }
+                            }
+                        }
+                    }
+                }
             }
             anyhow::Ok(hits)
         });
@@ -59,8 +78,10 @@ impl Viewer {
     pub fn search_result(&mut self, delta: isize, cx: &mut Context<Self>) {
         let count = self.search.hits.len(); if count == 0 { return; }
         self.search.cursor = (self.search.cursor as isize + delta).rem_euclid(count as isize) as usize;
-        let (page, preview) = &self.search.hits[self.search.cursor]; self.page = *page;
-        self.page_list.scroll_to_reveal_item(*page); self.status = preview.clone(); cx.notify();
+        let hit = &self.search.hits[self.search.cursor];
+        if let Some(page) = hit.page { self.page = page; self.page_list.scroll_to_reveal_item(page); }
+        if let Some(cell) = hit.cell { self.column = cell.column; self.row = cell.row; self.grid_scroll.scroll_to_item(cell.row, ScrollStrategy::Center); self.selection = Some((cell, cell)); }
+        self.status = hit.preview.clone(); cx.notify();
     }
     pub fn show_page_text(&mut self, cx: &mut Context<Self>) {
         if self.search.page_text.take().is_some() { cx.notify(); return; }

@@ -50,7 +50,7 @@ impl Viewer {
     pub fn switch_sheet(&mut self, index: usize, cx: &mut Context<Self>) {
         if index == self.active_sheet { return; }
         let Some(document) = self.document.clone() else { return; };
-        self.generation += 1; let generation = self.generation;
+        self.search.cancel(); self.generation += 1; let generation = self.generation;
         self.loading = true; self.grid_rows.clear(); self.grid_pending = false; self.selection = None; self.selected_text.clear();
         let worker = cx.background_executor().spawn(async move {
             let mut document = document.lock().map_err(|_| anyhow::anyhow!("Document worker failed"))?;
@@ -81,7 +81,7 @@ impl Viewer {
             let _ = this.update(cx, |this, cx| {
                 if this.generation != generation || this.active_sheet != active { return; }
                 this.grid_pending = false;
-                match result { Ok(rows) => { this.grid_rows = rows; this.grid_start = start; this.loaded_columns = columns; }, Err(error) => this.status = format!("Cannot read rows: {error:#}") }
+                match result { Ok(rows) => { this.grid_rows = rows; this.grid_start = start; this.loaded_columns = columns; if let Some((_, cell)) = this.selection { this.selected_text = cell.row.checked_sub(start).and_then(|r| this.grid_rows.get(r)).and_then(|r| cell.column.checked_sub(this.loaded_columns.start).and_then(|c| r.get(c))).cloned().unwrap_or_default(); } }, Err(error) => this.status = format!("Cannot read rows: {error:#}") }
                 cx.notify();
             });
         }).detach();

@@ -15,7 +15,6 @@ Each card is one reviewable change with its own commit. Move a card to In progre
 
 ### GPUI pages and file workflow
 
-- [ ] **35 · Add grid search.** Search cell values without blocking interaction; jump to the matching sheet/row/cell.
 - [ ] **36 · Restore reading positions.** Reopen at saved page/sheet/scroll/zoom; clamp positions when a file changes.
 - [ ] **37 · Expose log location.** Open-log-folder and copy-log-path controls work; show failures without replacing the document.
 - [ ] **38 · Complete keyboard and focus behavior.** Tab order, Enter/Space, Escape and reading shortcuts work; focus and disabled states are visible.
@@ -95,8 +94,11 @@ None.
 
 
 
+
+
 ## Done
 
+- [x] **35 · Add grid search.** Search cell values without blocking interaction; jump to the matching sheet/row/cell.
 - [x] **34 · Add document search.** Search extracted text with next/previous result navigation; disclose backend text limitations.
 - [x] **33 · Add cell selection and copy.** Keyboard/mouse selection exposes full cell contents and copies tab-separated ranges.
 - [x] **32 · Wire sheet switching.** Active tab matches displayed cells; empty sheets have an explicit state; parsing stays off the UI thread.
