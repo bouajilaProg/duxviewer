@@ -1,0 +1,67 @@
+use anyhow::{Context, Result};
+use serde::{Deserialize, Serialize};
+use std::{path::{Path, PathBuf}, time::{SystemTime, UNIX_EPOCH}};
+
+const MAX_RECENT: usize = 40;
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct RecentFile {
+    pub path: PathBuf,
+    pub opened_at: u64,
+    #[serde(default)] pub page: usize,
+    #[serde(default)] pub sheet: usize,
+    #[serde(default)] pub row: usize,
+    #[serde(default = "default_zoom")] pub zoom: f32,
+}
+fn default_zoom() -> f32 { 1.0 }
+
+#[derive(Default)]
+pub struct History {
+    pub entries: Vec<RecentFile>,
+    path: PathBuf,
+}
+impl History {
+    pub fn load(directory: &Path) -> Self {
+        let path = directory.join("recent.json");
+        let mut entries: Vec<RecentFile> = match std::fs::read(&path) {
+            Ok(bytes) => serde_json::from_slice(&bytes).unwrap_or_else(|error| {
+                tracing::warn!(%error, "Ignoring invalid recent-file history"); Vec::new()
+            }),
+            Err(error) => { if error.kind() != std::io::ErrorKind::NotFound { tracing::warn!(%error, "Cannot read history"); } Vec::new() }
+        };
+        entries.truncate(MAX_RECENT);
+        Self { entries, path }
+    }
+    pub fn touch(&mut self, path: &Path) -> Result<()> {
+        let path = path.canonicalize().context("Cannot resolve document path")?;
+        let previous = self.entries.iter().position(|e| e.path == path).map(|i| self.entries.remove(i));
+        let mut entry = previous.unwrap_or(RecentFile { path, opened_at: 0, page: 0, sheet: 0, row: 0, zoom: 1.0 });
+        entry.opened_at = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs();
+        self.entries.insert(0, entry);
+        self.entries.truncate(MAX_RECENT);
+        self.save()
+    }
+    pub fn save(&self) -> Result<()> {
+        let parent = self.path.parent().context("Invalid history path")?;
+        std::fs::create_dir_all(parent)?;
+        let temp = self.path.with_extension("json.tmp");
+        std::fs::write(&temp, serde_json::to_vec_pretty(&self.entries)?)?;
+        std::fs::rename(temp, &self.path).context("Cannot persist history")
+    }
+}
+
+#[cfg(test)] mod tests {
+    use super::*;
+    #[test] fn recent_history_is_deduplicated_bounded_and_persistent() {
+        let temp = tempfile::tempdir().unwrap();
+        let mut history = History::load(temp.path());
+        for i in 0..45 { let p = temp.path().join(format!("{i}.csv")); std::fs::write(&p, "x").unwrap(); history.touch(&p).unwrap(); }
+        let p = temp.path().join("40.csv"); history.touch(&p).unwrap();
+        let loaded = History::load(temp.path());
+        assert_eq!(loaded.entries.len(), MAX_RECENT);
+        assert_eq!(loaded.entries[0].path, p);
+        assert_eq!(loaded.entries.iter().filter(|e| e.path == p).count(), 1);
+        std::fs::write(temp.path().join("recent.json"), "broken").unwrap();
+        assert!(History::load(temp.path()).entries.is_empty());
+    }
+}
