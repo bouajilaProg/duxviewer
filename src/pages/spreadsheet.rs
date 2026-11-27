@@ -47,7 +47,17 @@ impl Viewer {
                         cx.notify();
                     })),
             )
-            .child(format!("{} rows · {} columns", sheet.rows, sheet.columns));
+            .child(format!("{} rows · {} columns", sheet.rows, sheet.columns))
+            .when(self.grid_error.is_some(), |d| {
+                d.child(
+                    Button::new("retry-rows")
+                        .label("Retry rows")
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.grid_error = None;
+                            cx.notify();
+                        })),
+                )
+            });
         let selection = div().id("cell-contents").max_h(px(100.)).overflow_y_scroll().p_2().flex().gap_2()
             .child(Button::new("copy-cells").label("Copy selection").disabled(self.selection.is_none()).on_click(cx.listener(|this, _, _, cx| this.copy_selection(cx))))
             .child(self.selection.map(|(_, cell)| format!("{}{}: {}", column_label(cell.column), cell.row + 1, self.selected_text)).unwrap_or_else(|| "Select a cell to read its full contents. Shift-click extends the selection.".into()));
@@ -136,6 +146,7 @@ impl Viewer {
         self.generation += 1;
         let generation = self.generation;
         self.loading = true;
+        self.grid_error = None;
         self.grid_rows.clear();
         self.grid_pending = false;
         self.selection = None;
@@ -192,7 +203,8 @@ impl Viewer {
     }
     pub fn request_rows(&mut self, range: Range<usize>, cx: &mut Context<Self>) {
         let columns = self.visible_columns.clone();
-        if self.grid_pending
+        if self.grid_error.is_some()
+            || self.grid_pending
             || (self.loaded_columns == columns
                 && range.start >= self.grid_start
                 && range.end <= self.grid_start + self.grid_rows.len())
@@ -244,7 +256,13 @@ impl Viewer {
                                 .unwrap_or_default();
                         }
                     }
-                    Err(error) => this.status = format!("Cannot read rows: {error:#}"),
+                    Err(error) => {
+                        let message = format!(
+                            "Cannot read rows: {error:#}. Reopen the document if it changed."
+                        );
+                        this.status = message.clone();
+                        this.grid_error = Some(message);
+                    }
                 }
                 cx.notify();
             });
@@ -364,6 +382,8 @@ impl Viewer {
 }
 
 pub fn grid_cell(text: impl Into<SharedString>, width: f32) -> Div {
+    let text = text.into();
+    let preview: String = text.chars().take(256).collect();
     div()
         .w(px(width))
         .h(px(30.))
@@ -374,5 +394,5 @@ pub fn grid_cell(text: impl Into<SharedString>, width: f32) -> Div {
         .border_r_1()
         .border_color(rgb(0xe0ddd4))
         .truncate()
-        .child(text.into())
+        .child(preview)
 }

@@ -11,6 +11,7 @@ use std::sync::{
     atomic::{AtomicU64, Ordering},
 };
 
+#[derive(Clone)]
 pub struct SearchHit {
     pub page: Option<usize>,
     pub cell: Option<Cell>,
@@ -183,17 +184,21 @@ impl Viewer {
         }
         self.search.cursor =
             (self.search.cursor as isize + delta).rem_euclid(count as isize) as usize;
-        let hit = &self.search.hits[self.search.cursor];
+        let hit = self.search.hits[self.search.cursor].clone();
         if let Some(page) = hit.page {
             self.page = page;
-            self.page_list.scroll_to_reveal_item(page);
+            self.search.page_text = None;
+            self.page_list.scroll_to(ListOffset {
+                item_ix: page,
+                offset_in_item: px(0.),
+            });
         }
         if let Some(cell) = hit.cell {
             self.column = cell.column;
             self.row = cell.row;
             self.grid_scroll
                 .scroll_to_item(cell.row, ScrollStrategy::Center);
-            self.selection = Some((cell, cell));
+            self.select_cell(cell, false);
         }
         self.status = hit.preview.clone();
         cx.notify();

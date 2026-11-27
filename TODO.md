@@ -23,6 +23,7 @@ Each card is one reviewable change with its own commit. Move a card to In progre
 ## In progress
 
 
+
 - [ ] **43 · Run desktop smoke checks.** Exercise every shipped control, loading/error states and rapid switching; measure representative large-file memory and first-content latency; record unavailable checks.
 
 
@@ -106,6 +107,7 @@ Each card is one reviewable change with its own commit. Move a card to In progre
 
 ## Done
 
+- [x] **43b · Fix reading-state recovery:** fit pages to the measured viewport, align page jumps to the top, populate searched-cell contents and stop repeated failed row requests.
 - [x] **38a · Jump to a grid cell:** parse A1 addresses, validate sheet bounds and move selection/viewport; unit-test invalid and large addresses.
 - [x] **43a · Fix duck rendering and window identity:** render the colored duck as an SVG image, set desktop app ID/title and a minimum window size; compile check passed.
 

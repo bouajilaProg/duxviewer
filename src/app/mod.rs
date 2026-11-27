@@ -87,6 +87,7 @@ pub struct Viewer {
     pub visible_columns: std::ops::Range<usize>,
     pub loaded_columns: std::ops::Range<usize>,
     pub grid_pending: bool,
+    pub grid_error: Option<String>,
     pub grid_scroll: UniformListScrollHandle,
     pub selection: Option<(crate::core::document::Cell, crate::core::document::Cell)>,
     pub selected_text: String,
@@ -125,6 +126,7 @@ impl Viewer {
             visible_columns: 0..0,
             loaded_columns: 0..0,
             grid_pending: false,
+            grid_error: None,
             grid_scroll: UniformListScrollHandle::new(),
             selection: None,
             selected_text: String::new(),
@@ -168,7 +170,10 @@ impl Viewer {
         {
             self.page = page;
             self.search.page_text = None;
-            self.page_list.scroll_to_reveal_item(page);
+            self.page_list.scroll_to(ListOffset {
+                item_ix: page,
+                offset_in_item: px(0.),
+            });
             cx.notify();
         }
     }
@@ -182,7 +187,10 @@ impl Viewer {
             Ok(page) if page > 0 && page <= self.pages.len() => {
                 self.page = page - 1;
                 self.search.page_text = None;
-                self.page_list.scroll_to_reveal_item(self.page);
+                self.page_list.scroll_to(ListOffset {
+                    item_ix: self.page,
+                    offset_in_item: px(0.),
+                });
             }
             _ => self.status = format!("Enter a page from 1 to {}", self.pages.len()),
         }
@@ -214,18 +222,7 @@ impl Viewer {
             .child(
                 Button::new("jump-page")
                     .label("Go")
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        match this.page_input.read(cx).value().parse::<usize>() {
-                            Ok(page) if page > 0 && page <= this.pages.len() => {
-                                this.page = page - 1;
-                                this.page_list.scroll_to_reveal_item(this.page);
-                            }
-                            _ => {
-                                this.status = format!("Enter a page from 1 to {}", this.pages.len())
-                            }
-                        }
-                        cx.notify();
-                    })),
+                    .on_click(cx.listener(|this, _, _, cx| this.jump_page(cx))),
             )
             .child(
                 Button::new("zoom-out")
@@ -328,6 +325,7 @@ impl Viewer {
         self.row = 0;
         self.grid_rows.clear();
         self.grid_pending = false;
+        self.grid_error = None;
         self.loaded_columns = 0..0;
         self.grid_scroll = UniformListScrollHandle::new();
         self.selection = None;

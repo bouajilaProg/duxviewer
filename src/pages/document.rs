@@ -9,7 +9,13 @@ impl Viewer {
             return div().p_8().child("No pages to display.").into_any_element();
         };
         let available_width = (f32::from(window.viewport_size().width) - 64.).max(160.);
-        let available_height = (f32::from(window.viewport_size().height) - 230.).max(160.);
+        let viewport_height = f32::from(self.page_list.viewport_bounds().size.height);
+        let available_height = if viewport_height > 0. {
+            viewport_height - 64.
+        } else {
+            f32::from(window.viewport_size().height) - 320.
+        }
+        .max(64.);
         let display_width = match self.fit {
             1 => available_width,
             2 => available_width.min(available_height * size.width / size.height),
@@ -20,14 +26,25 @@ impl Viewer {
         if self.page_width != width {
             self.page_width = width;
             self.page_list.reset(self.pages.len());
-            self.page_list.scroll_to_reveal_item(self.page);
+            self.page_list.scroll_to(ListOffset {
+                item_ix: self.page,
+                offset_in_item: px(0.),
+            });
         }
-        list(
+        let pages = list(
             self.page_list.clone(),
             cx.processor(|this, index, window, cx| this.page_item(index, window, cx)),
         )
-        .size_full()
-        .into_any_element()
+        .w(px(
+            (width as f32 + 48.).max(f32::from(window.viewport_size().width))
+        ))
+        .h_full();
+        div()
+            .id("horizontal-pages")
+            .size_full()
+            .overflow_x_scroll()
+            .child(pages)
+            .into_any_element()
     }
 
     fn page_item(
