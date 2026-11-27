@@ -1750,6 +1750,7 @@ dependencies = [
  "natord",
  "open",
  "pdfium-render",
+ "resvg",
  "serde",
  "serde_json",
  "tempfile",

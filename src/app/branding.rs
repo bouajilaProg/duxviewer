@@ -1,12 +1,45 @@
-use gpui::{Image, ImageFormat, Img, Styled, img, px};
+use gpui::{Img, RenderImage, Styled, img, px};
 use std::sync::{Arc, LazyLock};
 
 pub fn duck(size: f32) -> Img {
-    static DUCK: LazyLock<Arc<Image>> = LazyLock::new(|| {
-        Arc::new(Image::from_bytes(
-            ImageFormat::Svg,
-            include_bytes!("../../assets/duck.svg").to_vec(),
-        ))
+    img(duck_image()).w(px(size)).h(px(size)).flex_none()
+}
+
+fn duck_image() -> Arc<RenderImage> {
+    static DUCK: LazyLock<Arc<RenderImage>> = LazyLock::new(|| {
+        let tree = resvg::usvg::Tree::from_data(
+            include_bytes!("../../assets/duck.svg"),
+            &Default::default(),
+        )
+        .expect("embedded duck SVG is valid");
+        let mut pixmap = resvg::tiny_skia::Pixmap::new(96, 96).expect("nonzero brand dimensions");
+        resvg::render(
+            &tree,
+            resvg::tiny_skia::Transform::from_scale(2., 2.),
+            &mut pixmap.as_mut(),
+        );
+        let mut pixels = pixmap.take();
+        for pixel in pixels.chunks_exact_mut(4) {
+            let alpha = u32::from(pixel[3]);
+            if alpha > 0 {
+                for channel in &mut pixel[..3] {
+                    *channel = (u32::from(*channel) * 255 / alpha).min(255) as u8;
+                }
+            }
+            pixel.swap(0, 2);
+        }
+        let buffer =
+            image::RgbaImage::from_raw(96, 96, pixels).expect("brand raster dimensions match");
+        Arc::new(RenderImage::new(vec![image::Frame::new(buffer)]))
     });
-    img(DUCK.clone()).w(px(size)).h(px(size)).flex_none()
+    DUCK.clone()
+}
+
+#[cfg(test)] mod tests {
+    use super::*;
+    #[test] fn duck_brand_uses_yellow_in_bgra_order() {
+        let image = duck_image(); let pixels = image.as_bytes(0).unwrap();
+        let offset = (70 * 96 + 40) * 4;
+        assert_eq!(&pixels[offset..offset + 4], &[0x42, 0xc5, 0xf4, 0xff]);
+    }
 }
