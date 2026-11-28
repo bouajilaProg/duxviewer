@@ -1,35 +1,31 @@
 1
-00:00:00,000 --> 00:00:03,200
+00:00:00,000 --> 00:00:06,500
 DuxViewer · Fast, Offline Document Viewer in Rust & GPUI
 
 2
-00:00:03,200 --> 00:00:06,500
+00:00:06,500 --> 00:00:12,800
 GPU-Accelerated Zoom (Ctrl+= / -) · Smooth 144Hz continuous canvas
 
 3
-00:00:06,500 --> 00:00:09,500
+00:00:12,800 --> 00:00:16,800
 Multi-Page PDF Engine · Continuous scrolling & direct page jumping
 
 4
-00:00:09,500 --> 00:00:13,500
-Interactive Find (Ctrl+F) · Yellow highlight rectangles on rendered canvas
+00:00:16,800 --> 00:00:21,500
+Interactive Find (Ctrl+F) · Yellow highlight rectangles on canvas
 
 5
-00:00:13,500 --> 00:00:17,500
-Folder Navigation (Alt+Right) · Seamless switch to Excel spreadsheet
+00:00:21,500 --> 00:00:28,500
+Spreadsheet Virtual Grid (Alt+Right) · Rows, formulas & cell ranges
 
 6
-00:00:17,500 --> 00:00:21,000
-Spreadsheet Virtual Grid · 100+ rows, formula results & cell ranges
-
-7
-00:00:21,000 --> 00:00:24,500
+00:00:28,500 --> 00:00:33,500
 Word Typography & RTL · Rich tables & bi-directional Arabic text
 
-8
-00:00:24,500 --> 00:00:27,500
+7
+00:00:33,500 --> 00:00:37,500
 CSV Virtual Streamer · 200+ transaction records & auto delimiters
 
-9
-00:00:27,500 --> 00:00:30,500
+8
+00:00:37,500 --> 00:00:41,500
 Recent Files History (Ctrl+H) · Instant reading position restore

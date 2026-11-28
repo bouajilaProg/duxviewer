@@ -1,15 +1,20 @@
 #!/usr/bin/env python3
 """
-Automated recording script for DuxViewer demo video with harder/richer samples and subtitles.
-Captures Wayland window output via grim, burns stylized ASS subtitles, and encodes
-to MP4, WebM, and animated GIF.
+Automated recording script for DuxViewer demo video with:
+- Harder/richer sample documents
+- Professional male voice-over (Google Gemini 3.1 Flash TTS Fenrir)
+- Precision synchronized subtitles (ASS and SRT)
+- MP4, WebM (with audio) and animated GIF
 """
 import json
 import os
+import pathlib
 import subprocess
 import sys
 import threading
 import time
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
 
 def get_dux_geometry():
     clients = json.loads(subprocess.check_output(["hyprctl", "clients", "-j"]))
@@ -45,70 +50,61 @@ Style: DuxSub,DejaVu Sans,24,&H00FFFFFF,&H000000FF,&H00000000,&HA0141414,-1,0,0,
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
-Dialogue: 0,0:00:00.00,0:00:03.20,DuxSub,,0,0,0,,{\\c&H00D7FF&\\b1}DuxViewer{\\c&HFFFFFF&\\b0} · Fast, Offline Document Viewer in Rust & GPUI
-Dialogue: 0,0:00:03.20,0:00:06.50,DuxSub,,0,0,0,,{\\c&H00D7FF&\\b1}GPU-Accelerated Zoom (Ctrl+= / -){\\c&HFFFFFF&\\b0} · Smooth 144Hz continuous canvas
-Dialogue: 0,0:00:06.50,0:00:09.50,DuxSub,,0,0,0,,{\\c&H00D7FF&\\b1}Multi-Page PDF Engine{\\c&HFFFFFF&\\b0} · Continuous scrolling & direct page jumping
-Dialogue: 0,0:00:09.50,0:00:13.50,DuxSub,,0,0,0,,{\\c&H00D7FF&\\b1}Interactive Find (Ctrl+F){\\c&HFFFFFF&\\b0} · Yellow highlight rectangles on rendered canvas
-Dialogue: 0,0:00:13.50,0:00:17.50,DuxSub,,0,0,0,,{\\c&H00D7FF&\\b1}Folder Navigation (Alt+Right){\\c&HFFFFFF&\\b0} · Seamless switch to Excel spreadsheet
-Dialogue: 0,0:00:17.50,0:00:21.00,DuxSub,,0,0,0,,{\\c&H00D7FF&\\b1}Spreadsheet Virtual Grid{\\c&HFFFFFF&\\b0} · 100+ rows, formula results & cell ranges
-Dialogue: 0,0:00:21.00,0:00:24.50,DuxSub,,0,0,0,,{\\c&H00D7FF&\\b1}Word Typography & RTL{\\c&HFFFFFF&\\b0} · Rich tables & bi-directional Arabic text
-Dialogue: 0,0:00:24.50,0:00:27.50,DuxSub,,0,0,0,,{\\c&H00D7FF&\\b1}CSV Virtual Streamer{\\c&HFFFFFF&\\b0} · 200+ transaction records & auto delimiters
-Dialogue: 0,0:00:27.50,0:00:30.50,DuxSub,,0,0,0,,{\\c&H00D7FF&\\b1}Recent Files History (Ctrl+H){\\c&HFFFFFF&\\b0} · Instant reading position restore
+Dialogue: 0,0:00:00.00,0:00:06.50,DuxSub,,0,0,0,,{\\c&H00D7FF&\\b1}DuxViewer{\\c&HFFFFFF&\\b0} · Fast, Offline Document Viewer in Rust & GPUI
+Dialogue: 0,0:00:06.50,0:00:12.80,DuxSub,,0,0,0,,{\\c&H00D7FF&\\b1}GPU-Accelerated Zoom (Ctrl+= / -){\\c&HFFFFFF&\\b0} · Smooth 144Hz continuous canvas
+Dialogue: 0,0:00:12.80,0:00:16.80,DuxSub,,0,0,0,,{\\c&H00D7FF&\\b1}Multi-Page PDF Engine{\\c&HFFFFFF&\\b0} · Continuous scrolling & direct page jumping
+Dialogue: 0,0:00:16.80,0:00:21.50,DuxSub,,0,0,0,,{\\c&H00D7FF&\\b1}Interactive Find (Ctrl+F){\\c&HFFFFFF&\\b0} · Yellow highlight rectangles on canvas
+Dialogue: 0,0:00:21.50,0:00:28.50,DuxSub,,0,0,0,,{\\c&H00D7FF&\\b1}Spreadsheet Virtual Grid (Alt+Right){\\c&HFFFFFF&\\b0} · Rows, formulas & cell ranges
+Dialogue: 0,0:00:28.50,0:00:33.50,DuxSub,,0,0,0,,{\\c&H00D7FF&\\b1}Word Typography & RTL{\\c&HFFFFFF&\\b0} · Rich tables & bi-directional Arabic text
+Dialogue: 0,0:00:33.50,0:00:37.50,DuxSub,,0,0,0,,{\\c&H00D7FF&\\b1}CSV Virtual Streamer{\\c&HFFFFFF&\\b0} · 200+ transaction records & auto delimiters
+Dialogue: 0,0:00:37.50,0:00:41.50,DuxSub,,0,0,0,,{\\c&H00D7FF&\\b1}Recent Files History (Ctrl+H){\\c&HFFFFFF&\\b0} · Instant reading position restore
 """
     with open(ass_path, "w", encoding="utf-8") as f:
         f.write(ass_content)
 
     srt_content = """1
-00:00:00,000 --> 00:00:03,200
+00:00:00,000 --> 00:00:06,500
 DuxViewer · Fast, Offline Document Viewer in Rust & GPUI
 
 2
-00:00:03,200 --> 00:00:06,500
+00:00:06,500 --> 00:00:12,800
 GPU-Accelerated Zoom (Ctrl+= / -) · Smooth 144Hz continuous canvas
 
 3
-00:00:06,500 --> 00:00:09,500
+00:00:12,800 --> 00:00:16,800
 Multi-Page PDF Engine · Continuous scrolling & direct page jumping
 
 4
-00:00:09,500 --> 00:00:13,500
-Interactive Find (Ctrl+F) · Yellow highlight rectangles on rendered canvas
+00:00:16,800 --> 00:00:21,500
+Interactive Find (Ctrl+F) · Yellow highlight rectangles on canvas
 
 5
-00:00:13,500 --> 00:00:17,500
-Folder Navigation (Alt+Right) · Seamless switch to Excel spreadsheet
+00:00:21,500 --> 00:00:28,500
+Spreadsheet Virtual Grid (Alt+Right) · Rows, formulas & cell ranges
 
 6
-00:00:17,500 --> 00:00:21,000
-Spreadsheet Virtual Grid · 100+ rows, formula results & cell ranges
-
-7
-00:00:21,000 --> 00:00:24,500
+00:00:28,500 --> 00:00:33,500
 Word Typography & RTL · Rich tables & bi-directional Arabic text
 
-8
-00:00:24,500 --> 00:00:27,500
+7
+00:00:33,500 --> 00:00:37,500
 CSV Virtual Streamer · 200+ transaction records & auto delimiters
 
-9
-00:00:27,500 --> 00:00:30,500
+8
+00:00:37,500 --> 00:00:41,500
 Recent Files History (Ctrl+H) · Instant reading position restore
 """
     with open(srt_path, "w", encoding="utf-8") as f:
         f.write(srt_content)
 
 def main():
-    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    os.chdir(root)
+    os.chdir(ROOT)
 
-    print("Ensuring rich samples exist...")
-    subprocess.run(["python3", "scripts/make-rich-samples.py"], check=True)
-
-    samples_dir = os.path.join(root, "examples", "samples")
-    start_doc = os.path.join(samples_dir, "annual_report.pdf")
+    samples_dir = ROOT / "examples" / "samples"
+    start_doc = samples_dir / "annual_report.pdf"
 
     print("Launching DuxViewer with rich sample...")
-    app_proc = subprocess.Popen(["target/debug/duxviewer", start_doc])
+    app_proc = subprocess.Popen(["target/debug/duxviewer", str(start_doc)])
     time.sleep(1.8)
 
     # Position window
@@ -127,12 +123,13 @@ def main():
     geom, at, size = geom_info
     print(f"Target window geometry: {geom}")
 
-    raw_mp4 = "/tmp/dux_raw.mp4"
-    ass_file = os.path.join(root, "assets", "demo.ass")
-    srt_file = os.path.join(root, "assets", "demo.srt")
-    final_mp4 = os.path.join(root, "assets", "demo.mp4")
-    final_webm = os.path.join(root, "assets", "demo.webm")
-    final_gif = os.path.join(root, "assets", "demo.gif")
+    raw_mp4 = "/tmp/dux_raw_41s.mp4"
+    ass_file = ROOT / "assets" / "demo.ass"
+    srt_file = ROOT / "assets" / "demo.srt"
+    voiceover_audio = ROOT / "assets" / "voiceover.mp3"
+    final_mp4 = ROOT / "assets" / "demo.mp4"
+    final_webm = ROOT / "assets" / "demo.webm"
+    final_gif = ROOT / "assets" / "demo.gif"
 
     generate_subtitles(ass_file, srt_file)
 
@@ -168,86 +165,83 @@ def main():
     rec_thread = threading.Thread(target=record_loop, daemon=True)
     rec_thread.start()
 
-    print("Recording started...")
+    print("Recording started (41.5s pace synchronized with voice-over)...")
     subprocess.run(["hyprctl", "dispatch", "focuswindow", "class:dev.duxviewer.DuxViewer"], stdout=subprocess.DEVNULL)
     time.sleep(0.5)
 
-    # 1. (0 - 3.2s) Show Annual Report cover & table
-    time.sleep(2.7)
+    # 1. (0.0 - 6.5s) Title, logo, annual report header & table
+    time.sleep(5.8)
 
-    # 2. (3.2 - 6.5s) Zoom in & Zoom out
+    # 2. (6.5 - 12.8s) Zoom in & Zoom out
     print("Action: Zoom in & out")
     key_combo(29, 13) # Ctrl+=
-    time.sleep(0.7)
+    time.sleep(1.2)
     key_combo(29, 13) # Ctrl+=
-    time.sleep(0.8)
+    time.sleep(1.4)
     key_combo(29, 12) # Ctrl+-
-    time.sleep(0.6)
+    time.sleep(1.2)
     key_combo(29, 12) # Ctrl+-
-    time.sleep(0.7)
+    time.sleep(1.5)
 
-    # 3. (6.5 - 9.5s) Scroll to Page 2 & back
+    # 3. (12.8 - 16.8s) Page navigation
     print("Action: Page Down to Page 2")
     key_press(109) # Page Down
-    time.sleep(1.4)
+    time.sleep(2.0)
     print("Action: Page Up to Page 1")
     key_press(104) # Page Up
-    time.sleep(1.0)
+    time.sleep(1.8)
 
-    # 4. (9.5 - 13.5s) Search for 'Duck'
+    # 4. (16.8 - 21.5s) Search for 'Duck'
     print("Action: Find 'Duck'")
     key_combo(29, 33) # Ctrl+F
     time.sleep(0.5)
     type_text("Duck")
     time.sleep(0.3)
     key_press(28) # Enter
-    time.sleep(2.0)
+    time.sleep(2.5)
     key_press(1) # Escape search
-    time.sleep(0.7)
+    time.sleep(0.8)
 
-    # 5. (13.5 - 17.5s) Switch to Excel (quarterly_model.xlsx)
-    print("Action: Next file -> Excel")
-    # Natural order in examples/samples: annual_report.pdf, project_charter.docx, quarterly_model.xlsx, transactions.csv
-    # From annual_report.pdf -> project_charter.docx -> quarterly_model.xlsx
+    # 5. (21.5 - 28.5s) Switch to Excel (quarterly_model.xlsx)
+    print("Action: Switch to Excel")
     key_combo(56, 106) # Alt+Right
-    time.sleep(1.0)
+    time.sleep(0.8)
     key_combo(56, 106) # Alt+Right -> Excel
-    time.sleep(1.5)
-
-    # 6. (17.5 - 21.0s) Navigate Excel Grid & Cells
+    time.sleep(1.8)
     print("Action: Navigate Excel Grid")
     key_press(108) # Arrow Down
-    time.sleep(0.4)
+    time.sleep(0.8)
     key_press(106) # Arrow Right
-    time.sleep(0.4)
-    key_press(108) # Arrow Down
-    time.sleep(0.4)
+    time.sleep(0.8)
     key_press(108) # Arrow Down
     time.sleep(0.8)
+    key_press(108) # Arrow Down
+    time.sleep(1.8)
 
-    # 7. (21.0 - 24.5s) Word Document
-    print("Action: Prev file -> Word Document")
+    # 6. (28.5 - 33.5s) Word Document
+    print("Action: Switch to Word Document")
     key_combo(56, 105) # Alt+Left -> project_charter.docx
-    time.sleep(1.6)
+    time.sleep(2.2)
     key_press(109) # Page Down in Word
-    time.sleep(1.0)
+    time.sleep(1.4)
     key_press(104) # Page Up
-    time.sleep(0.8)
+    time.sleep(1.2)
 
-    # 8. (24.5 - 27.5s) CSV Dataset
+    # 7. (33.5 - 37.5s) CSV Dataset
     print("Action: Switch to CSV Dataset")
     key_combo(56, 106) # Alt+Right
-    time.sleep(0.4)
+    time.sleep(0.5)
     key_combo(56, 106) # Alt+Right -> transactions.csv
-    time.sleep(1.6)
+    time.sleep(3.2)
 
-    # 9. (27.5 - 30.5s) Recent files dropdown (Ctrl+H)
+    # 8. (37.5 - 41.5s) Recent files dropdown (Ctrl+H)
     print("Action: Open Recent Files dropdown")
     key_combo(29, 35) # Ctrl+H
-    time.sleep(2.2)
+    time.sleep(3.2)
     key_press(1) # Escape
+    time.sleep(0.5)
 
-    print("Finishing recording capture...")
+    print("Finishing capture...")
     stop_recording.set()
     rec_thread.join(timeout=2.0)
 
@@ -260,42 +254,47 @@ def main():
     app_proc.terminate()
     app_proc.wait()
 
-    print(f"Burning subtitles from {ass_file}...")
-
-    # Burn subtitles into final MP4
+    print("Burning subtitles and muxing male voice-over audio into MP4...")
     subprocess.run([
         "ffmpeg", "-y",
         "-i", raw_mp4,
+        "-i", str(voiceover_audio),
         "-vf", f"ass={ass_file}",
         "-c:v", "libx264",
         "-pix_fmt", "yuv420p",
+        "-c:a", "aac",
+        "-b:a", "192k",
+        "-shortest",
         "-preset", "medium",
         "-crf", "22",
-        final_mp4
+        str(final_mp4)
     ], check=True)
-    print(f"Generated subtitled MP4: {final_mp4} ({os.path.getsize(final_mp4):,} bytes)")
+    print(f"Generated final subtitled + voiced MP4: {final_mp4} ({final_mp4.stat().st_size:,} bytes)")
 
-    # Burn subtitles into WebM
+    print("Muxing into final WebM...")
     subprocess.run([
         "ffmpeg", "-y",
         "-i", raw_mp4,
+        "-i", str(voiceover_audio),
         "-vf", f"ass={ass_file}",
         "-c:v", "libvpx-vp9",
         "-b:v", "0",
         "-crf", "30",
-        final_webm
+        "-c:a", "libopus",
+        "-b:a", "128k",
+        "-shortest",
+        str(final_webm)
     ], check=True)
-    print(f"Generated subtitled WebM: {final_webm} ({os.path.getsize(final_webm):,} bytes)")
+    print(f"Generated final subtitled + voiced WebM: {final_webm} ({final_webm.stat().st_size:,} bytes)")
 
-    # Burn subtitles into animated GIF
-    print("Generating subtitled GIF...")
+    print("Generating animated GIF...")
     subprocess.run([
         "ffmpeg", "-y",
-        "-i", final_mp4,
-        "-vf", "fps=12,scale=960:-1:flags=lanczos,split[s0][s1];[s0]palettegen=max_colors=128[p];[s1][p]paletteuse=dither=bayer",
-        final_gif
+        "-i", str(final_mp4),
+        "-vf", "fps=10,scale=800:-1:flags=lanczos,split[s0][s1];[s0]palettegen=max_colors=128[p];[s1][p]paletteuse=dither=bayer",
+        str(final_gif)
     ], check=True)
-    print(f"Generated subtitled GIF: {final_gif} ({os.path.getsize(final_gif):,} bytes)")
+    print(f"Generated final GIF: {final_gif} ({final_gif.stat().st_size:,} bytes)")
 
 if __name__ == "__main__":
     main()

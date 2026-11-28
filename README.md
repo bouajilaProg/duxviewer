@@ -24,7 +24,7 @@
 
 ![DuxViewer Demo](assets/demo.gif)
 
-> 📹 **Subtitled Video Walkthrough:** Watch the full high-definition recording with burned-in subtitles at [assets/demo.mp4](assets/demo.mp4) or [assets/demo.webm](assets/demo.webm) (captions also available in [assets/demo.srt](assets/demo.srt)).
+> 🎙️ **Voice-Over & Video Walkthrough:** Watch the full recording with synchronized male voice narration (Google Gemini 3.1 Flash TTS *Fenrir*) and subtitles at [assets/demo.mp4](assets/demo.mp4) or [assets/demo.webm](assets/demo.webm). Standalone narration audio is available at [assets/voiceover.mp3](assets/voiceover.mp3) (captions in [assets/demo.srt](assets/demo.srt)).
 >
 > 📁 **Interactive Samples:** Complex multi-page test documents are available in [`examples/samples/`](examples/samples/):
 > - `annual_report.pdf` &mdash; 2-page styled technical report with benchmark tables and metrics
