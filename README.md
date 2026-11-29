@@ -22,6 +22,8 @@
 
 ---
 
+[Visit the DuxViewer website](https://duxviewer.quartzturnip32.chatgpt.site) for features and downloads.
+
 ## Download & Install
 
 Download a ready-to-run package from the [latest GitHub release](https://github.com/bouajilaProg/duxviewer/releases/latest). No Rust toolchain is needed.
