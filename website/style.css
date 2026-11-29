@@ -272,8 +272,36 @@ summary:hover { text-decoration: underline; }
   font-size: .875rem;
   font-weight: 650;
 }
-.command-bar button { padding: .28rem .65rem; border: 1px solid var(--ink); border-radius: 5px; background: var(--accent); color: var(--accent-ink); }
+.command-bar button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: .4rem;
+  flex: none;
+  inline-size: 6rem;
+  padding: .28rem .55rem;
+  border: 1px solid var(--ink);
+  border-radius: 5px;
+  background: var(--accent);
+  color: var(--accent-ink);
+}
 .command-bar button:hover { background: var(--accent-hover); }
+.command-bar button[data-copied] { border-color: var(--line); background: var(--surface); color: var(--ink); }
+.command-bar button[data-copied]::before {
+  content: "";
+  inline-size: .45rem;
+  block-size: .7rem;
+  border: solid currentColor;
+  border-width: 0 2px 2px 0;
+  transform: translateY(-.1em) rotate(45deg);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .command-bar button[data-copied]::before { animation: copy-check 180ms ease-out; }
+  @keyframes copy-check {
+    from { opacity: 0; scale: .6; }
+    to { opacity: 1; scale: 1; }
+  }
+}
 .install-command pre {
   margin: 0;
   padding: .7rem;
@@ -285,7 +313,15 @@ summary:hover { text-decoration: underline; }
   overflow-wrap: anywhere;
 }
 code { font-size: .9em; overflow-wrap: anywhere; }
-.copy-status:not(:empty) { margin-top: .35rem; }
+.copy-status:not([data-result="success"]):not(:empty) { margin-top: .35rem; }
+.copy-status[data-result="success"] {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
 .release-note { margin-top: 1.25rem; font-size: .9rem; }
 
 .contribute-callout { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); align-items: center; gap: 1.5rem 3rem; border-bottom: 1px solid var(--line); }
