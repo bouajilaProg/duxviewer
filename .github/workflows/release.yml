@@ -1,0 +1,93 @@
+name: Release
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            platform: linux
+          - os: windows-2022
+            platform: windows
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Check release version
+        shell: bash
+        run: |
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            version=$(python -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["package"]["version"])')
+            test "$GITHUB_REF_NAME" = "v$version"
+          fi
+      - name: Install Linux build libraries
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y build-essential pkg-config libfontconfig1-dev libfreetype6-dev libwayland-dev libxkbcommon-dev libxkbcommon-x11-dev libxcb1-dev libx11-dev libvulkan-dev libssl-dev
+      - name: Find Windows shader compiler
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $fxc = Get-ChildItem 'C:/Program Files (x86)/Windows Kits/10/bin/*/x64/fxc.exe' | Sort-Object FullName -Descending | Select-Object -First 1
+          if (-not $fxc) { throw 'Windows SDK shader compiler not found' }
+          "GPUI_FXC_PATH=$($fxc.FullName)" >> $env:GITHUB_ENV
+      - name: Package Linux
+        if: runner.os == 'Linux'
+        run: bash scripts/package.sh
+      - name: Package Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./scripts/package.ps1
+      - name: Smoke test Linux archive
+        if: runner.os == 'Linux'
+        run: |
+          mkdir -p "$RUNNER_TEMP/smoke"
+          tar -xzf dist/duxviewer-linux-x86_64.tar.gz -C "$RUNNER_TEMP/smoke"
+          app="$RUNNER_TEMP/smoke/duxviewer-linux-x86_64/duxviewer"
+          "$app" --version
+          for file in tests/fixtures/sample.{pdf,docx,xlsx,csv}; do "$app" --inspect "$file"; done
+          (cd dist && sha256sum --check duxviewer-linux-x86_64.tar.gz.sha256)
+      - name: Smoke test Windows archive
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          Expand-Archive dist/duxviewer-windows-x86_64.zip "$env:RUNNER_TEMP/smoke"
+          $app = "$env:RUNNER_TEMP/smoke/duxviewer-windows-x86_64/duxviewer.exe"
+          & $app --version
+          if ($LASTEXITCODE -ne 0) { throw 'Version check failed' }
+          foreach ($ext in 'pdf', 'docx', 'xlsx', 'csv') {
+            & $app --inspect "tests/fixtures/sample.$ext"
+            if ($LASTEXITCODE -ne 0) { throw "Smoke test failed: $ext" }
+          }
+          $expected = (Get-Content dist/duxviewer-windows-x86_64.zip.sha256).Split(' ')[0]
+          if ((Get-FileHash dist/duxviewer-windows-x86_64.zip -Algorithm SHA256).Hash.ToLowerInvariant() -ne $expected) { throw 'Archive checksum mismatch' }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: duxviewer-${{ matrix.platform }}
+          path: |
+            dist/*.tar.gz
+            dist/*.zip
+            dist/*.sha256
+          if-no-files-found: error
+  publish:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: duxviewer-*
+          merge-multiple: true
+          path: dist
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes --title "DuxViewer $GITHUB_REF_NAME"

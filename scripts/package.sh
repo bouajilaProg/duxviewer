@@ -4,6 +4,7 @@ cd "$(dirname "$0")/.."
 bash scripts/bundle-pdfium.sh
 cargo build --locked --release
 package=dist/duxviewer-linux-x86_64
+rm -rf "$package"
 mkdir -p "$package/lib" "$package/licenses/pdfium"
 install -m755 target/release/duxviewer "$package/duxviewer.new"
 mv -f "$package/duxviewer.new" "$package/duxviewer"

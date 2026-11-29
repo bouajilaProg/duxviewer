@@ -1,5 +1,7 @@
 # DuxViewer
 
+[![GitHub stars](https://img.shields.io/github/stars/bouajilaProg/duxviewer?style=flat&logo=github)](https://github.com/bouajilaProg/duxviewer/stargazers) [![Issues](https://img.shields.io/github/issues/bouajilaProg/duxviewer?style=flat&logo=github)](https://github.com/bouajilaProg/duxviewer/issues) [![License: MIT](https://img.shields.io/badge/license-MIT-brightgreen?style=flat)](LICENSE) [![Build Status](https://img.shields.io/github/actions/workflow/status/bouajilaProg/duxviewer/check.yml?branch=main&style=flat&logo=github)](https://github.com/bouajilaProg/duxviewer/actions/workflows/check.yml) [![Latest release](https://img.shields.io/github/v/release/bouajilaProg/duxviewer?style=flat&logo=github)](https://github.com/bouajilaProg/duxviewer/releases/latest) [![Rust](https://img.shields.io/badge/Rust-1.90%2B-orange?style=flat&logo=rust)](https://www.rust-lang.org/)
+
 <p align="center">
   <img src="assets/duck.svg" width="96" height="96" alt="DuxViewer Duck Logo" />
 </p>
@@ -19,6 +21,23 @@
 </p>
 
 ---
+
+## Download & Install
+
+Download a ready-to-run package from the [latest GitHub release](https://github.com/bouajilaProg/duxviewer/releases/latest). No Rust toolchain is needed.
+
+| Platform | Download | Install |
+| --- | --- | --- |
+| Linux x86_64 | [Download Linux .tar.gz](https://github.com/bouajilaProg/duxviewer/releases/latest/download/duxviewer-linux-x86_64.tar.gz) | Extract, then run `./duxviewer-linux-x86_64/duxviewer`. Requires Ubuntu 24.04 or a compatible system with Vulkan drivers and the runtime libraries below. |
+| Windows x86_64 | [Download Windows .zip](https://github.com/bouajilaProg/duxviewer/releases/latest/download/duxviewer-windows-x86_64.zip) | Extract all files, then open `duxviewer.exe`. Requires Windows 10/11 and a DirectX 11 capable GPU. Install the Microsoft Visual C++ x64 runtime if Windows reports missing runtime DLLs. |
+
+These are portable packages. Keep the executable and its `lib/` folder together. Windows downloads are unsigned and may trigger SmartScreen. Each release includes `.sha256` files and third-party licenses.
+
+On Ubuntu 24.04, install runtime libraries if needed:
+
+```sh
+sudo apt install libfontconfig1 libfreetype6 libwayland-client0 libwayland-cursor0 libwayland-egl1 libxkbcommon0 libxkbcommon-x11-0 libxcb1 libx11-6 libvulkan1 libssl3t64
+```
 
 ## Demo
 
@@ -62,8 +81,9 @@ DuxViewer is built for reading documents instantly without launching heavy offic
 
 ## System Requirements
 
-- **Operating System:** Linux x86_64 (Wayland or X11)
-- **Graphics:** Vulkan-capable graphics driver
+- **Operating System:** Linux x86_64 (Wayland or X11) or Windows 10/11 x86_64
+- **Windows builds:** Visual Studio C++ build tools, Windows SDK, Python 3, and PowerShell 7
+- **Graphics:** Vulkan-capable graphics driver on Linux; DirectX 11 capable GPU on Windows
 - **Rust Toolchain:** Rust 1.90 or newer ([rustup](https://rustup.rs))
 - **C/C++ Build Toolchain:** `gcc` / `clang`, `pkg-config`, `make`
 
@@ -129,6 +149,8 @@ cargo run --locked --release -- examples/samples/annual_report.pdf
 cargo run --locked --release -- examples/samples/quarterly_model.xlsx
 ```
 
+On Windows, prepare PDFium with `pwsh -File scripts/bundle-pdfium.ps1` instead of the Bash script.
+
 ### 4. Build Standalone Release Package
 
 To generate a standalone portable distribution tarball containing the compiled executable, engine libraries, assets, and licenses:
@@ -144,7 +166,13 @@ tar -xzf dist/duxviewer-linux-x86_64.tar.gz
 ./duxviewer-linux-x86_64/duxviewer
 ```
 
+On Windows, run `pwsh -File scripts/package.ps1` to produce `dist/duxviewer-windows-x86_64.zip` and its checksum.
+
 *Note: The executable and its `lib/` directory must remain alongside each other.*
+
+### Publishing a release
+
+Push a `v` tag matching the version in `Cargo.toml` (for example, `v0.1.0`). The Release workflow builds on Linux and Windows, tests the extracted packages against PDF, DOCX, XLSX, and CSV samples, then publishes both archives and checksums to GitHub Releases. A manual workflow run builds downloadable artifacts without publishing a release.
 
 ---
 

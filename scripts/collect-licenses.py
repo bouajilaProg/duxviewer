@@ -4,7 +4,7 @@ import pathlib
 import shutil
 import sys
 
-metadata = json.loads(pathlib.Path(sys.argv[1]).read_text())
+metadata = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
 destination = pathlib.Path(sys.argv[2])
 summary = []
 for package in metadata["packages"]:
