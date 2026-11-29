@@ -1,75 +1,220 @@
 <!doctype html>
 <html lang="en">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="description" content="Read PDFs, Word documents, spreadsheets, and CSV files locally with DuxViewer. Download the free, open-source desktop app for Linux and Windows.">
-<meta name="theme-color" content="#f4c542">
-<title>DuxViewer — your documents, open.</title>
-<link rel="icon" href="assets/duck.svg" type="image/svg+xml">
-<link rel="stylesheet" href="style.css">
-<script src="install-copy.js" defer></script>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="DuxViewer is a free, native desktop viewer for PDF, Word, Excel, and CSV files. Read offline on Linux and Windows.">
+  <meta name="theme-color" content="#f8f7f2">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="DuxViewer — Your documents. Nothing in the way.">
+  <meta property="og:description" content="A free, open-source document viewer for Linux and Windows. Read PDFs, Word documents, spreadsheets, and CSV files offline.">
+  <meta property="og:url" content="https://bouajilaprog.github.io/duxviewer/">
+  <meta property="og:image" content="https://bouajilaprog.github.io/duxviewer/assets/app-social.jpg">
+  <meta property="og:image:alt" content="A sample annual report open in DuxViewer">
+  <meta name="twitter:card" content="summary_large_image">
+  <title>DuxViewer — Native document viewer for Linux and Windows</title>
+  <link rel="canonical" href="https://bouajilaprog.github.io/duxviewer/">
+  <link rel="icon" href="assets/duck.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="style.css">
+  <script src="install-copy.js" defer></script>
+  <script src="product.js" defer></script>
 </head>
 <body>
-<a class="skip" href="#main">Skip to content</a>
-<header class="wrap masthead">
-<a class="brand" href="#" aria-label="DuxViewer home"><img src="assets/duck.svg" width="38" height="38" alt="">DuxViewer</a>
-<nav aria-label="Main navigation"><a href="#features">Features</a><a href="#download">Download</a><a href="contribute.html">Contribute</a><a href="https://github.com/bouajilaProg/duxviewer">Project on GitHub</a></nav>
-</header>
-<main id="main">
-<section class="wrap intro">
-<div class="intro-copy"><h1>Your documents,<br><span>open.</span></h1><p class="lede">A focused desktop viewer for PDFs, Word documents, spreadsheets, and CSVs. Open a file, find what matters, and keep reading.</p><a class="button" href="#download">Download DuxViewer</a><p class="small">Free & open source · Linux & Windows · Works offline</p></div>
-<aside class="file-index" aria-label="Supported document formats"><p>One place to read</p><div><span>PDF</span><span>Pages, zoom & search</span></div><div><span>DOCX / DOC</span><span>Documents & tables</span></div><div><span>XLSX / XLS</span><span>Sheets, cells & ranges</span></div><div><span>CSV</span><span>Rows without the noise</span></div><img src="assets/duck.svg" width="108" height="108" alt="DuxViewer duck"></aside>
-</section>
-<section class="wrap demo" aria-labelledby="demo-title"><div class="section-heading"><h2 id="demo-title">Less between you<br>and the document.</h2><p>See DuxViewer in action.</p></div><div class="video-frame"><video poster="assets/demo-poster.jpg" controls playsinline preload="metadata" width="1920" height="1080" aria-label="DuxViewer app demonstration"><source src="assets/demo.mp4" type="video/mp4"><track kind="captions" src="assets/demo.vtt" srclang="en" label="English"><p>Your browser cannot play this video. <a href="assets/demo.mp4">Download the demo</a>.</p></video></div></section>
-<section id="features" class="wrap features" aria-labelledby="features-title"><div class="feature-intro"><h2 id="features-title">The useful things.<br>Within reach.</h2><p>Read local files without opening an office suite. DuxViewer leaves your original documents untouched.</p></div><div class="feature-list"><article><h3>Find your place.</h3><p>Search text, highlight matches, jump to a page, and fit the view to your window. Recent files remember where you left off.</p><p class="shortcut"><kbd>Ctrl</kbd> + <kbd>F</kbd> to find</p></article><article><h3>Get into the details.</h3><p>Move between workbook sheets, jump to a cell address, select a range, and copy it as tab-separated data.</p><p class="shortcut"><kbd>Ctrl</kbd> + <kbd>C</kbd> to copy cells</p></article><article><h3>Keep your files local.</h3><p>No account. No uploads. No telemetry. Document processing runs on your computer, and source files stay read-only.</p><a href="https://github.com/bouajilaProg/duxviewer">Read the source on GitHub</a></article></div></section>
-<section id="download" class="download">
-  <div class="wrap">
-    <div class="section-heading">
-      <h2>Pick your desktop.</h2>
-      <p>Install from your terminal or download a portable archive.</p>
-    </div>
-    <div class="platforms">
-      <article>
-        <h3>Linux</h3>
-        <p>x86_64 · Ubuntu 24.04 or compatible with Vulkan graphics</p>
-        <div class="install-command">
-          <div class="command-bar">
-            <span>Run in Bash</span>
-            <button type="button" data-copy-command="linux-command" aria-label="Copy Linux install command" hidden>Copy</button>
-          </div>
-          <pre tabindex="0" aria-label="Linux install command"><code id="linux-command">curl -fL https://raw.githubusercontent.com/bouajilaProg/duxviewer/main/scripts/install.sh -o duxviewer-install.sh &amp;&amp; bash duxviewer-install.sh</code></pre>
-          <p class="copy-status" role="status"></p>
+  <svg class="icon-library" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+    <symbol id="github-icon" viewBox="0 0 24 24"><path fill="currentColor" d="M12 .75a11.25 11.25 0 0 0-3.56 21.92c.56.1.77-.24.77-.54v-2.08c-3.14.68-3.8-1.34-3.8-1.34-.51-1.3-1.25-1.65-1.25-1.65-1.02-.7.08-.69.08-.69 1.13.08 1.73 1.16 1.73 1.16 1 1.72 2.63 1.22 3.27.93.1-.73.39-1.22.71-1.5-2.5-.29-5.13-1.25-5.13-5.57 0-1.23.44-2.23 1.16-3.02-.12-.28-.5-1.43.11-2.98 0 0 .95-.3 3.1 1.15a10.8 10.8 0 0 1 5.64 0c2.15-1.46 3.1-1.15 3.1-1.15.61 1.55.23 2.7.11 2.98.72.79 1.16 1.79 1.16 3.02 0 4.33-2.63 5.28-5.14 5.56.4.35.76 1.03.76 2.08v3.1c0 .3.2.65.77.54A11.25 11.25 0 0 0 12 .75Z"/></symbol>
+    <symbol id="document-icon" viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6zM14 3v5h4M9 12h6m-6 4h6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></symbol>
+    <symbol id="download-icon" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 17v4h16v-4" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  </svg>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="wrap masthead" id="top">
+    <a class="brand" href="./"><img src="assets/duck.svg" width="36" height="36" alt="">DuxViewer</a>
+    <nav aria-label="Main navigation">
+      <a href="#features">Features</a>
+      <a href="contribute.html">Contribute</a>
+      <a class="icon-link" href="https://github.com/bouajilaProg/duxviewer"><svg class="icon" aria-hidden="true"><use href="#github-icon"/></svg><span>GitHub</span></a>
+      <a class="nav-download" href="#download">Download</a>
+    </nav>
+  </header>
+
+  <main id="main">
+    <section class="wrap hero" aria-labelledby="hero-title">
+      <div class="hero-copy">
+        <h1 id="hero-title"><span>Your documents.</span> <span>Nothing in the way.</span></h1>
+        <p class="lede">A lightweight, native desktop viewer for PDFs, Word documents, spreadsheets, and CSV files. No office suite or cloud account required.</p>
+        <div class="actions">
+          <a class="button" href="#download"><svg class="icon" aria-hidden="true"><use href="#download-icon"/></svg>Download DuxViewer</a>
+          <a class="button button-quiet" href="https://github.com/bouajilaProg/duxviewer"><svg class="icon" aria-hidden="true"><use href="#github-icon"/></svg>View on GitHub</a>
         </div>
-        <p>After installation, run <code>~/.local/bin/duxviewer</code>.</p>
-        <a href="https://github.com/bouajilaProg/duxviewer/releases/latest/download/duxviewer-linux-x86_64.tar.gz">Download portable .tar.gz</a>
-        <p class="small">Extract the archive and run <code>./duxviewer</code> from the extracted folder.</p>
-      </article>
-      <article>
-        <h3>Windows</h3>
-        <p>x86_64 · Windows 10 or 11 with DirectX 11 graphics</p>
-        <div class="install-command">
-          <div class="command-bar">
-            <span>Run in 64-bit PowerShell</span>
-            <button type="button" data-copy-command="windows-command" aria-label="Copy Windows install command" hidden>Copy</button>
+        <p class="availability">Free &amp; open source <span>·</span> Linux &amp; Windows <span>·</span> Works offline</p>
+      </div>
+      <figure class="hero-visual">
+        <div class="screen-frame">
+          <div class="screen-label">DuxViewer <span>PDF preview</span></div>
+          <img src="assets/app-pdf.webp" width="1280" height="720" alt="The sample annual report in DuxViewer, with search, page, zoom, and fit controls visible." fetchpriority="high">
+        </div>
+      </figure>
+    </section>
+
+    <section class="wrap formats" aria-label="Supported file formats">
+      <h2>Open the files you already have</h2>
+      <ul>
+        <li><svg class="icon" aria-hidden="true"><use href="#document-icon"/></svg>PDF</li>
+        <li><svg class="icon" aria-hidden="true"><use href="#document-icon"/></svg>DOCX / DOC</li>
+        <li><svg class="icon" aria-hidden="true"><use href="#document-icon"/></svg>XLSX / XLS</li>
+        <li><svg class="icon" aria-hidden="true"><use href="#document-icon"/></svg>CSV</li>
+      </ul>
+    </section>
+
+    <section class="wrap section demo" aria-labelledby="demo-title">
+      <div class="section-heading">
+        <h2 id="demo-title">Less between you and the document.</h2>
+        <p>A focused reading experience, built around your files.</p>
+      </div>
+      <div class="demo-frame">
+        <video id="demo-video" controls playsinline preload="none" poster="assets/app-pdf.webp" width="1280" height="800" aria-label="DuxViewer demonstration">
+          <source src="assets/demo.mp4" type="video/mp4">
+          <track kind="captions" src="assets/demo.vtt" srclang="en" label="English">
+          <p><a href="assets/demo.mp4">Download the DuxViewer demo</a></p>
+        </video>
+        <button class="demo-play" type="button" aria-controls="demo-video" hidden>
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="m8 4 13 8-13 8z"/></svg>
+          Play demo
+        </button>
+      </div>
+    </section>
+
+    <section id="features" class="section feature-band" aria-labelledby="features-title">
+      <div class="wrap">
+        <div class="section-heading"><h2 id="features-title">Tools for reading.</h2><p>Find a passage, check a number, and pick up where you left off.</p></div>
+        <article class="feature">
+          <div>
+            <h3>Find what matters.</h3>
+            <p>Search document text and see each match highlighted on the page. Jump to a page, zoom in, or fit the document to your window. Recent files remember where you left off.</p>
+            <p class="shortcut"><kbd>Ctrl</kbd> + <kbd>F</kbd> to find</p>
           </div>
-          <pre tabindex="0" aria-label="Windows install command"><code id="windows-command">&amp; {
+          <figure class="screen-frame"><img src="assets/app-search.webp" width="1280" height="720" loading="lazy" decoding="async" alt="DuxViewer’s Find toolbar and yellow highlights on matching PDF text."></figure>
+        </article>
+        <article class="feature feature-reverse">
+          <div>
+            <h3>Make sense of spreadsheets.</h3>
+            <p>Switch worksheets, jump to a cell address, and select the range you need. Copy cells as tab-separated data to use elsewhere.</p>
+            <p class="shortcut"><kbd>Ctrl</kbd> + <kbd>C</kbd> to copy cells</p>
+          </div>
+          <figure class="screen-frame"><img src="assets/app-spreadsheet.webp" width="1280" height="720" loading="lazy" decoding="async" alt="A budget spreadsheet in DuxViewer with the Operations cell selected in yellow."></figure>
+        </article>
+        <article class="privacy-note">
+          <img src="assets/duck.svg" width="54" height="54" alt="" loading="lazy">
+          <div><h3>Your files stay yours.</h3><p>DuxViewer processes documents offline with no accounts, uploads, or telemetry. It opens files read-only and leaves the originals untouched.</p></div>
+        </article>
+      </div>
+    </section>
+
+    <section class="wrap section native" aria-labelledby="native-title">
+      <div class="section-heading">
+        <h2 id="native-title">Native by design.</h2>
+        <p>Rust and GPUI power the desktop interface. Document reading stays inside the app.</p>
+      </div>
+      <dl class="native-list">
+        <div><dt>Native performance</dt><dd>A Rust application with a GPUI desktop interface.</dd></div>
+        <div><dt>No browser engine</dt><dd>The interface runs without Electron, Chromium, or a WebView.</dd></div>
+        <div><dt>Private by default</dt><dd>Document rendering and search run on your computer.</dd></div>
+        <div><dt>Bundled document engines</dt><dd>Read PDFs and Office files without installing a separate office suite.</dd></div>
+      </dl>
+      <div class="performance">
+        <h3>Measured locally</h3>
+        <dl>
+          <div><dt>23 ms</dt><dd>Wall time to index a synthetic CSV with 100,001 rows and 20 columns.</dd></div>
+          <div><dt>249 ms</dt><dd>To open a packaged PDF sample and render its first page at 720 × 1019 pixels.</dd></div>
+        </dl>
+        <p>Single-machine headless measurements. <a href="contribute.html#verification">See the verification record</a>.</p>
+      </div>
+    </section>
+
+    <section id="download" class="section download" aria-labelledby="download-title">
+      <div class="wrap">
+        <div class="section-heading"><h2 id="download-title">Your desktop. Your documents.</h2><p>Choose your platform and start reading.</p></div>
+        <div class="platforms">
+          <article class="platform" data-platform="linux">
+            <div class="platform-heading">
+              <svg class="platform-icon" viewBox="0 0 32 32" aria-hidden="true"><path d="M13 12c-.9-1.1-1.4-2.3-1.4-4a4.4 4.4 0 0 1 8.8 0c0 1.7-.5 2.9-1.4 4 3.5 2.8 5.5 7.5 5.5 11.2 0 2.4-2.4 3.8-5 3.8h-7c-2.6 0-5-1.4-5-3.8 0-3.7 2-8.4 5.5-11.2ZM12 24l-5 2m13-2 5 2m-11-16 2 1 2-1" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/><circle cx="14.5" cy="7.6" r=".8" fill="currentColor"/><circle cx="17.5" cy="7.6" r=".8" fill="currentColor"/></svg>
+              <div><h3>Linux</h3><p>x86_64 · Portable .tar.gz</p></div>
+              <span class="platform-match" hidden>Your platform</span>
+            </div>
+            <p>Built on Ubuntu 24.04. Requires a compatible Linux system and Vulkan graphics drivers. Supports Wayland and X11.</p>
+            <a class="button" href="https://github.com/bouajilaProg/duxviewer/releases/latest/download/duxviewer-linux-x86_64.tar.gz"><svg class="icon" aria-hidden="true"><use href="#download-icon"/></svg>Download for Linux</a>
+            <p class="archive-note">Extract the archive and run <code>./duxviewer</code> from the extracted folder.</p>
+            <details class="terminal-option">
+              <summary>Install from terminal</summary>
+              <div class="install-command">
+                <div class="command-bar"><span>Bash</span><button type="button" data-copy-command="linux-command" aria-label="Copy Linux install command" hidden>Copy</button></div>
+                <pre tabindex="0" aria-label="Linux install command"><code id="linux-command">curl -fL https://raw.githubusercontent.com/bouajilaProg/duxviewer/main/scripts/install.sh -o duxviewer-install.sh &amp;&amp; bash duxviewer-install.sh</code></pre>
+                <p class="copy-status" role="status"></p>
+              </div>
+              <p>After installation, run <code>~/.local/bin/duxviewer</code> or open the optional desktop menu entry.</p>
+            </details>
+          </article>
+          <article class="platform" data-platform="windows">
+            <div class="platform-heading">
+              <svg class="platform-icon" viewBox="0 0 32 32" aria-hidden="true"><path fill="currentColor" d="M4 5h11v11H4zm13 0h11v11H17zM4 18h11v11H4zm13 0h11v11H17z"/></svg>
+              <div><h3>Windows</h3><p>x86_64 · Portable .zip</p></div>
+              <span class="platform-match" hidden>Your platform</span>
+            </div>
+            <p>Requires Windows 10 or 11 and DirectX 11 capable graphics. The Microsoft Visual C++ runtime may be needed.</p>
+            <a class="button" href="https://github.com/bouajilaProg/duxviewer/releases/latest/download/duxviewer-windows-x86_64.zip"><svg class="icon" aria-hidden="true"><use href="#download-icon"/></svg>Download for Windows</a>
+            <p class="archive-note">Choose <strong>Extract all</strong>, then open <code>duxviewer.exe</code>. The unsigned app may trigger SmartScreen.</p>
+            <details class="terminal-option">
+              <summary>Install with PowerShell</summary>
+              <div class="install-command">
+                <div class="command-bar"><span>64-bit PowerShell</span><button type="button" data-copy-command="windows-command" aria-label="Copy Windows install command" hidden>Copy</button></div>
+                <pre tabindex="0" aria-label="Windows install command"><code id="windows-command">&amp; {
   $installer = Join-Path $env:TEMP 'duxviewer-install.ps1'
   Invoke-WebRequest -UseBasicParsing https://raw.githubusercontent.com/bouajilaProg/duxviewer/main/scripts/install.ps1 -OutFile $installer -ErrorAction Stop
   powershell.exe -NoProfile -ExecutionPolicy Bypass -File $installer
 }</code></pre>
-          <p class="copy-status" role="status"></p>
+                <p class="copy-status" role="status"></p>
+              </div>
+              <p>Open DuxViewer from Start if you created the shortcut, or from your local Programs folder.</p>
+            </details>
+          </article>
         </div>
-        <p>After installation, open DuxViewer from Start if you created the shortcut, or from your local Programs folder.</p>
-        <a href="https://github.com/bouajilaProg/duxviewer/releases/latest/download/duxviewer-windows-x86_64.zip">Download portable .zip</a>
-        <p class="small">Extract all files before opening <code>duxviewer.exe</code>. Windows may show SmartScreen because the app is unsigned.</p>
-      </article>
-    </div>
-    <p class="release-note">Keep the executable and <code>lib/</code> folder together when using a portable archive. <a href="https://github.com/bouajilaProg/duxviewer/releases/latest">Release notes and SHA-256 checksums</a></p>
-  </div>
-</section>
-<section class="wrap boundaries"><h2>A viewer with a clear focus.</h2><p>DuxViewer reads documents; it doesn’t edit them. Spreadsheet formulas use saved values. Scanned PDFs need external OCR, and complex Word shapes or macros may not render.</p></section>
-</main>
-<footer class="wrap"><a class="brand" href="#"><img src="assets/duck.svg" width="28" height="28" alt="">DuxViewer</a><p>Created by <a href="https://github.com/bouajilaProg">@bouajilaProg</a>. Built with Rust &amp; GPUI. MIT licensed.</p><a href="https://github.com/bouajilaProg/duxviewer/issues">Report an issue</a></footer>
+        <p class="release-note">For both portable archives, keep the executable and bundled <code>lib/</code> folder together. <a href="https://github.com/bouajilaProg/duxviewer/releases/latest">Release notes and SHA-256 checksums</a>.</p>
+      </div>
+    </section>
+
+    <section class="wrap section contribute-callout" aria-labelledby="open-source-title">
+      <div><h2 id="open-source-title">Open source, by design.</h2><p>DuxViewer is MIT-licensed and built with Rust and GPUI. Contributions, test cases, and rendering reports are welcome.</p></div>
+      <ul>
+        <li><a href="https://github.com/bouajilaProg/duxviewer">GitHub repository</a></li>
+        <li><a href="contribute.html">Contribute to development</a></li>
+        <li><a href="https://github.com/bouajilaProg/duxviewer/issues">Report an issue</a></li>
+        <li><a href="https://github.com/bouajilaProg/duxviewer/releases">Release notes</a></li>
+      </ul>
+    </section>
+
+    <section class="wrap section faq" aria-labelledby="faq-title">
+      <h2 id="faq-title">Frequently asked questions</h2>
+      <div class="faq-list">
+        <details><summary>Is DuxViewer free?</summary><p>Yes. It is free and open source under the MIT license.</p></details>
+        <details><summary>Which file formats are supported?</summary><p>PDF, Word (.docx and .doc), Excel (.xlsx and .xls), and CSV. Spreadsheet formulas display their saved values. Complex Word shapes and macros are not rendered.</p></details>
+        <details><summary>Does DuxViewer work offline?</summary><p>Yes. Once installed, document loading, rendering, and search run locally without an internet connection.</p></details>
+        <details><summary>Can I edit documents?</summary><p>DuxViewer opens files read-only. You can search and copy supported content, and your original files stay intact.</p></details>
+        <details><summary>Does it require Microsoft Office or LibreOffice?</summary><p>No. Word and spreadsheet support compile into the app, and PDFium ships with the portable packages.</p></details>
+        <details><summary>Why does Windows show a SmartScreen warning?</summary><p>The current Windows binary is unsigned. Windows may warn when you first launch it. You can check the archive against the SHA-256 file on the official GitHub release.</p></details>
+        <details><summary>Does DuxViewer support scanned PDFs?</summary><p>It displays scanned pages. Search needs an existing text layer, so image-only PDFs require external OCR before their text can be searched.</p></details>
+        <details><summary>Where can I report rendering issues?</summary><p>Open a <a href="https://github.com/bouajilaProg/duxviewer/issues">GitHub issue</a> with the app version, operating system, and steps to reproduce. Share a sample only if it contains no private information.</p></details>
+      </div>
+    </section>
+  </main>
+
+  <footer class="wrap site-footer">
+    <div><a class="brand" href="#top"><img src="assets/duck.svg" width="32" height="32" alt="">DuxViewer</a><p>A native, read-only document viewer.</p></div>
+    <nav aria-label="Footer">
+      <a href="https://github.com/bouajilaProg/duxviewer">GitHub</a>
+      <a href="#download">Download</a>
+      <a href="https://github.com/bouajilaProg/duxviewer/issues">Report an issue</a>
+      <a href="https://github.com/bouajilaProg/duxviewer/blob/main/LICENSE">MIT license</a>
+    </nav>
+    <p>Created by <a href="https://github.com/bouajilaProg">@bouajilaProg</a>.</p>
+  </footer>
 </body>
 </html>
