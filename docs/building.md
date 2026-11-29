@@ -37,14 +37,21 @@ sudo dnf install -y gcc gcc-c++ pkgconfig fontconfig-devel freetype-devel \
     libX11-devel vulkan-loader-devel openssl-devel
 ```
 
-## Build and run
+## Prepare PDFium
 
 ```sh
 bash scripts/bundle-pdfium.sh
+```
+
+The bundling script fetches and verifies the pinned PDFium library. The Word, Excel, and CSV libraries build with Cargo.
+
+## Build and run
+
+```sh
 cargo run --locked -- examples/samples/annual_report.pdf
 ```
 
-`cargo run` builds the debug binary before launching it. The bundling script fetches and verifies the pinned PDFium library. The Word, Excel, and CSV libraries build with Cargo.
+`cargo run` builds the debug binary before launching it.
 
 ## Checks
 

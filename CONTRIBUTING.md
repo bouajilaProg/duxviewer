@@ -8,6 +8,8 @@ Browse [open issues](https://github.com/bouajilaProg/duxviewer/issues) and [good
 
 ## Send a pull request
 
+We don’t accept AI-generated pull requests or PRs submitted by an AI agent. A human must author and submit every PR, review the full diff, run the relevant checks, and be able to explain the changes and respond to review.
+
 1. Fork the repo and make a branch for one focused change.
 2. Follow the [build guide](docs/building.md) to set up your machine.
 3. Implement the change. Use the [source map](docs/architecture.md) to find the relevant component and add a regression test where it helps.

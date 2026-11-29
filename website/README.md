@@ -1,12 +1,14 @@
 # DuxViewer website
 
-Plain HTML and CSS with local assets and small JavaScript enhancements. The GitHub Pages build inserts setup commands from [the build guide](../docs/building.md) into the Contribute page. Keep each reused shell block immediately after its named heading.
+Plain HTML and CSS with local assets and small JavaScript enhancements. The GitHub Pages build inserts setup commands from [the build guide](../docs/building.md) into the developer portal at `contribute.html`. Keep each reused shell block immediately after its named heading. The sidebar links also supply the contextual outline, so add a sidebar link when adding a section to that outline.
 
 - Edit `index.html`, `style.css`, and files in `assets/` directly.
 - Open `index.html` locally to review the homepage. To preview the full site with setup commands, run `python3 scripts/build-website.py /path/to/new-output-directory` from the repository root and open the generated page. Serve the output directory with a static HTTP server for video and caption testing.
 - Pushing website or contributor doc changes to `main` deploys through `.github/workflows/pages.yml`. The workflow can also run manually.
 - GitHub Pages must use **GitHub Actions** as its publishing source in the repository's Pages settings.
 - Public URL: https://bouajilaprog.github.io/duxviewer/
+
+Bump [contribute-version.txt](contribute-version.txt) with each change to the contribution page. GitHub Pages builds append the short commit SHA to the version automatically. The browser console and the published `contribute-version.txt` report the same build version.
 
 Assets use relative URLs so the page works under GitHub Pages' `/duxviewer/` project path. Download buttons point directly to stable asset names on the latest GitHub release.
 

@@ -3,91 +3,309 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Find a way to contribute to DuxViewer and build it on Linux.">
-  <title>Contribute to DuxViewer</title>
+  <meta name="description" content="Build DuxViewer from source, explore its Rust and GPUI architecture, and contribute to the project.">
+  <!-- contribute-version -->
+  <title>Developer portal · DuxViewer</title>
   <link rel="icon" href="assets/duck.svg" type="image/svg+xml">
   <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="developer.css">
+  <script src="developer.js" defer></script>
   <script src="distro-tabs.js" defer></script>
   <script src="install-copy.js" defer></script>
 </head>
-<body>
+<body class="developer" id="top">
   <a class="skip" href="#main">Skip to content</a>
-  <header class="wrap masthead">
-    <a class="brand" href="./"><img src="assets/duck.svg" width="38" height="38" alt="">DuxViewer</a>
-    <nav aria-label="Main navigation">
-      <a href="./#download">Download</a>
-      <a href="contribute.html" aria-current="page">Contribute</a>
-      <a href="https://github.com/bouajilaProg/duxviewer">GitHub</a>
-    </nav>
+  <header class="site-header">
+    <div class="portal-width masthead">
+      <a class="brand" href="./"><img src="assets/duck.svg" width="34" height="34" alt="">DuxViewer</a>
+      <nav aria-label="Main navigation">
+        <a href="./#download">Download</a>
+        <a href="contribute.html" aria-current="page">Developers</a>
+        <a href="https://github.com/bouajilaProg/duxviewer">GitHub</a>
+      </nav>
+      <div class="portal-controls">
+        <button class="portal-control" type="button" id="sidebar-toggle" aria-controls="developer-nav" aria-expanded="true" hidden>
+          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg>
+          Sidebar
+        </button>
+        <button class="portal-control" type="button" id="drawer-toggle" aria-controls="developer-drawer" aria-expanded="false" aria-haspopup="dialog" hidden>
+          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
+          Sections
+        </button>
+        <label class="portal-theme" hidden>
+          <span class="visually-hidden">Color theme</span>
+          <select id="developer-theme">
+            <option value="system">System theme</option>
+            <option value="light">Light theme</option>
+            <option value="dark">Dark theme</option>
+          </select>
+        </label>
+      </div>
+    </div>
   </header>
-  <main id="main" class="wrap contributor-docs">
-    <h1>Contribute to DuxViewer</h1>
-    <p class="lede">DuxViewer is a lightweight, native, open-source document viewer built with Rust and GPUI. Developers, testers, documentation writers, and translators are welcome.</p>
-    <p><a href="https://github.com/bouajilaProg/duxviewer">GitHub repository</a> · <a href="https://github.com/bouajilaProg/duxviewer/issues">Open issues</a> · <a href="https://github.com/bouajilaProg/duxviewer/labels/good%20first%20issue">Good first issues</a></p>
-    <nav class="docs-index" aria-label="On this page">
-      <a href="#setup">Developer setup</a>
-      <a href="#ways-to-help">Ways to help</a>
-      <a href="#architecture">Architecture</a>
-      <a href="#guide">Pull requests</a>
-      <a href="#technical-docs">Technical docs</a>
-    </nav>
 
-    <section id="setup">
-      <h2>Developer setup</h2>
-      <p>For Linux x86_64, install Rust with rustfmt and Clippy, plus Git and curl. Linux CI runs on Ubuntu. See the <a href="https://github.com/bouajilaProg/duxviewer/blob/main/docs/building.md">build guide</a> for the minimum Rust version, Windows setup, and troubleshooting.</p>
-      <!-- setup-clone -->
-      <h3>Install Linux dependencies</h3>
-      <!-- setup-distros -->
-      <!-- setup-run -->
-      <!-- setup-checks -->
-    </section>
+  <div class="portal-width portal-layout">
+    <aside class="developer-sidebar" id="developer-sidebar">
+      <nav class="developer-nav" id="developer-nav" aria-label="Developer sections">
+        <div>
+          <h2>Getting started</h2>
+          <a href="#overview">Overview</a>
+          <a href="#setup">Quickstart</a>
+          <a href="#build">Build from source</a>
+          <a href="#testing">Testing</a>
+        </div>
+        <div>
+          <h2>Engineering</h2>
+          <a href="#architecture">Architecture</a>
+          <a href="#source-map">Source code map</a>
+          <a href="#engines">Document engines</a>
+          <a href="#principles">Engineering principles</a>
+          <a href="#performance">Performance</a>
+          <a href="#distribution">Packaging and distribution</a>
+        </div>
+        <div>
+          <h2>Contributing</h2>
+          <a href="#issues">Find an issue</a>
+          <a href="#ways-to-help">Ways to help</a>
+          <a href="#guide">Pull request workflow</a>
+          <a href="#guidelines">Code guidelines</a>
+          <a href="#troubleshooting">Troubleshooting</a>
+        </div>
+        <div>
+          <h2>Project</h2>
+          <a href="#roadmap">Roadmap</a>
+          <a href="#security">Security</a>
+          <a href="#license">License</a>
+          <a href="#conduct">Code of conduct</a>
+        </div>
+      </nav>
+    </aside>
+    <dialog id="developer-drawer" aria-labelledby="drawer-title">
+      <div class="drawer-heading">
+        <strong id="drawer-title">Developer sections</strong>
+        <form method="dialog"><button class="portal-control">Close</button></form>
+      </div>
+    </dialog>
 
-    <section id="ways-to-help">
-      <h2>Ways to help</h2>
-      <ul>
-        <li><strong>Improve document compatibility.</strong> Report a rendering mismatch, work on complex or right-to-left layouts, or add a regression test with a synthetic or licensed file.</li>
-        <li><strong>Test the desktop app.</strong> Try keyboard navigation, focus, or rapid file switching. Include your OS, app version, and expected behavior when reporting a problem.</li>
-        <li><strong>Improve code or docs.</strong> Investigate startup and memory use, refine a GPUI control, test Linux or Windows packaging, or suggest documentation and translation improvements.</li>
-      </ul>
-      <p>Office rendering is best effort. Check <a href="https://github.com/bouajilaProg/duxviewer/blob/main/docs/limitations.md">known limitations</a> and <a href="https://github.com/bouajilaProg/duxviewer/issues">GitHub Issues</a> for compatibility work and proposals for additional platforms. For a rendering report, include a page or cell reference and a sample you have permission to share.</p>
-    </section>
+    <main class="developer-content" id="main" tabindex="-1">
+      <nav class="breadcrumb" aria-label="Breadcrumb">
+        <a href="./">DuxViewer</a><span aria-hidden="true">/</span><span aria-current="page">Developers</span>
+      </nav>
+      <section class="developer-intro">
+        <h1 id="overview">Build with us.</h1>
+        <p>Help build a lightweight, native, private document viewer powered by Rust and GPUI.</p>
+        <div class="developer-actions">
+          <a class="button" href="#setup">Get started <span aria-hidden="true">↓</span></a>
+          <a class="button button-quiet" href="https://github.com/bouajilaProg/duxviewer">View source</a>
+          <a href="#issues">Find an issue</a>
+        </div>
+        <ul class="project-metadata" aria-label="Project details">
+          <li><code>Rust</code></li>
+          <li><code>GPUI</code></li>
+          <li><a href="#license">MIT license</a></li>
+          <li><a href="#distribution">Linux and Windows x86_64 releases</a></li>
+        </ul>
+      </section>
 
-    <section id="architecture">
-      <h2>Architecture</h2>
-      <p>DuxViewer aims for fast startup and efficient resource use. It reads local files offline without telemetry, a browser runtime, or an external office suite. Bundled PDFium, system graphics drivers, and installed fonts support rendering. The viewer leaves source files untouched and focuses on reading and navigating documents.</p>
-      <figure>
-        <figcaption>Document opening in Rust</figcaption>
-        <pre>GPUI views → App coordination
-                       ↓
-          Document layer (read-only files)
-          ├─ PDF       → PDFium
-          ├─ DOC/DOCX  → Docboss
-          ├─ XLS/XLSX  → Calamine
-          └─ CSV       → Rust CSV reader</pre>
-      </figure>
-      <p><a href="https://github.com/bouajilaProg/duxviewer/blob/main/docs/architecture.md">Explore the source map</a>.</p>
-    </section>
+      <section aria-labelledby="setup">
+        <h2 id="setup">Quickstart <a class="heading-link" href="#setup" aria-label="Link to Quickstart">#</a></h2>
+        <p>The commands below build DuxViewer on Linux x86_64. Ubuntu runs the regular CI checks. Arch and Fedora / RHEL have documented dependency lists.</p>
+        <ol class="quickstart-steps">
+          <li><h3>Install prerequisites</h3><p>Install Rust 1.90 or newer with rustfmt and Clippy, plus Git and curl. Use a graphical session with a working Vulkan driver to open the app.</p></li>
+          <li><h3>Clone the repository</h3><!-- setup-clone --></li>
+          <li><h3>Install development libraries</h3><p>Use the command for your Linux distribution.</p><!-- setup-distros --></li>
+        </ol>
+      </section>
 
-    <section id="guide">
-      <h2>Pull requests</h2>
-      <p>Find or open an issue, fork the repository, and create a branch for one focused change. Add a regression test where it helps, run the relevant checks, and open a pull request explaining what changed and how you verified it.</p>
-      <p><a href="https://github.com/bouajilaProg/duxviewer/blob/main/CONTRIBUTING.md">Read the contributor guide</a>.</p>
-    </section>
+      <section aria-labelledby="build">
+        <h2 id="build">Build from source <a class="heading-link" href="#build" aria-label="Link to Build from source">#</a></h2>
+        <ol class="quickstart-steps" start="4">
+          <li><h3>Prepare PDFium</h3><p>The script downloads and verifies a pinned PDFium library. Cargo builds the Word, Excel, and CSV libraries into the app.</p><!-- setup-pdfium --></li>
+          <li><h3>Build and run</h3><!-- setup-run --><p>After Cargo compiles the app, the sample annual report should open in a DuxViewer window.</p></li>
+          <li><h3>Run verification checks</h3><p>Use the <a href="#testing">test commands below</a> before submitting a change.</p></li>
+        </ol>
+        <p>See the <a href="https://github.com/bouajilaProg/duxviewer/blob/main/docs/building.md#windows-dependencies">Windows developer guide</a> for the C++ build tools, Windows SDK, and PowerShell prerequisites used by the Windows release build.</p>
+      </section>
 
-    <section id="technical-docs">
-      <h2>Technical docs</h2>
-      <ul>
-        <li><a id="engines" href="https://github.com/bouajilaProg/duxviewer/blob/main/docs/ENGINE-NOTES.md">Document engines</a></li>
-        <li><a id="distribution" href="https://github.com/bouajilaProg/duxviewer/blob/main/docs/DISTRIBUTION.md">Packaging and distribution</a></li>
-        <li><a id="verification" href="https://github.com/bouajilaProg/duxviewer/blob/main/docs/VERIFICATION.md">Verification record</a> and <a href="https://github.com/bouajilaProg/duxviewer/blob/main/docs/benchmarks.md">benchmarks</a></li>
-        <li><a href="https://github.com/bouajilaProg/duxviewer/actions/workflows/check.yml">CI checks</a> and <a href="https://github.com/bouajilaProg/duxviewer/releases">releases</a></li>
-        <li><a href="https://github.com/bouajilaProg/duxviewer/blob/main/SECURITY.md">Security policy</a> and <a href="https://github.com/bouajilaProg/duxviewer/blob/main/CODE_OF_CONDUCT.md">code of conduct</a></li>
-      </ul>
-    </section>
-  </main>
-  <footer class="wrap">
-    <a class="brand" href="./"><img src="assets/duck.svg" width="28" height="28" alt="">DuxViewer</a>
-    <p>Created by <a href="https://github.com/bouajilaProg">@bouajilaProg</a>. MIT licensed.</p>
-  </footer>
+      <section aria-labelledby="testing">
+        <h2 id="testing">Testing <a class="heading-link" href="#testing" aria-label="Link to Testing">#</a></h2>
+        <p>Run these checks from the repository root. The <a href="https://github.com/bouajilaProg/duxviewer/blob/main/.github/workflows/check.yml">Ubuntu CI workflow</a> runs the same sequence after preparing PDFium.</p>
+        <!-- setup-checks -->
+        <dl class="developer-rows">
+          <div><dt>Unit and integration checks</dt><dd><code>cargo test --locked</code> covers parsers, the cache, history, and application helpers. The <a href="https://github.com/bouajilaProg/duxviewer/blob/main/src/lib/document/opened.rs">document integration checks</a> exercise real format adapters together and compare source bytes.</dd></div>
+          <div><dt>Rendering and fixtures</dt><dd>Run the explicit PDF test after bundling PDFium. For reader changes, add a synthetic regression to the <a href="https://github.com/bouajilaProg/duxviewer/tree/main/tests/fixtures">fixture set</a> or run the <a href="https://github.com/bouajilaProg/duxviewer/blob/main/docs/VERIFICATION.md#optional-fixture-checks">optional upstream checks</a>.</dd></div>
+          <div><dt>Formatting, lint, and build</dt><dd>Run rustfmt, Clippy, and the locked build before opening a PR. Review the <a id="verification" href="https://github.com/bouajilaProg/duxviewer/blob/main/docs/VERIFICATION.md">verification record</a> for the scope of manual desktop testing.</dd></div>
+        </dl>
+      </section>
+
+      <section aria-labelledby="architecture">
+        <h2 id="architecture">Architecture <a class="heading-link" href="#architecture" aria-label="Link to Architecture">#</a></h2>
+        <p>When you open a file, the app loads it in the background and keeps the view responsive. The document layer detects the format and picks an engine. If you switch files while it loads, the app discards the earlier result.</p>
+        <figure class="architecture-figure">
+          <svg viewBox="0 0 400 332" role="img" aria-labelledby="diagram-title diagram-desc">
+            <title id="diagram-title">How DuxViewer opens a document</title>
+            <desc id="diagram-desc">The GPUI app starts a background task to open a local file. The document layer detects its format, then opens it read-only. PDFium and Docboss return pages and text. Calamine and the CSV reader return rows for the grid.</desc>
+            <defs><marker id="diagram-arrow" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto"><path d="M0 0 7 3.5 0 7Z" class="diagram-arrow"/></marker></defs>
+            <g class="diagram-links" marker-end="url(#diagram-arrow)">
+              <path d="M200 74v25"/><path d="M200 166v23H102v25"/><path d="M200 166v23h98v25"/>
+            </g>
+            <g class="diagram-boxes">
+              <rect x="70" y="10" width="260" height="64" rx="5"/>
+              <rect class="diagram-dispatch" x="70" y="102" width="260" height="64" rx="5"/>
+              <rect x="9" y="217" width="186" height="101" rx="5"/>
+              <rect x="205" y="217" width="186" height="101" rx="5"/>
+            </g>
+            <g text-anchor="middle" class="diagram-labels">
+              <text x="200" y="37">GPUI desktop app</text><text x="200" y="58" class="diagram-note">Starts a background load</text>
+              <text x="200" y="129">Document layer</text><text x="200" y="150" class="diagram-note">Detects format · opens read-only</text>
+              <text x="102" y="245">Page view</text><text x="102" y="272" class="diagram-note">PDF · PDFium</text><text x="102" y="294" class="diagram-note">Word · Docboss</text>
+              <text x="298" y="245">Spreadsheet grid</text><text x="298" y="272" class="diagram-note">Excel · Calamine</text><text x="298" y="294" class="diagram-note">CSV · Rust csv crate</text>
+            </g>
+          </svg>
+          <figcaption>PDF and Word engines return page images and text. Excel and CSV readers return rows for the grid.</figcaption>
+        </figure>
+        <p><a href="https://github.com/bouajilaProg/duxviewer/blob/main/docs/architecture.md">Read the architecture guide</a>.</p>
+      </section>
+
+      <section aria-labelledby="source-map">
+        <h2 id="source-map">Source code map <a class="heading-link" href="#source-map" aria-label="Link to Source code map">#</a></h2>
+        <dl class="developer-rows">
+          <div><dt><a href="https://github.com/bouajilaProg/duxviewer/blob/main/src/main.rs"><code>src/main.rs</code></a></dt><dd>Sets up local paths and logging, then launches the GUI or handles CLI diagnostics.</dd></div>
+          <div><dt><a href="https://github.com/bouajilaProg/duxviewer/tree/main/src/app"><code>src/app/</code></a></dt><dd>Coordinates actions, background loading, active document state, and search.</dd></div>
+          <div><dt><a href="https://github.com/bouajilaProg/duxviewer/tree/main/src/pages"><code>src/pages/</code></a></dt><dd>GPUI views for the welcome screen, paged documents, and spreadsheets.</dd></div>
+          <div><dt><a href="https://github.com/bouajilaProg/duxviewer/tree/main/src/lib/document"><code>src/lib/document/</code></a></dt><dd>Detects formats and exposes common pages, text, sheets, and rows to the app.</dd></div>
+          <div><dt><a href="https://github.com/bouajilaProg/duxviewer/tree/main/src/lib/backends"><code>src/lib/backends/</code></a></dt><dd>Adapters that translate each format into the shared document models.</dd></div>
+          <div><dt><a href="https://github.com/bouajilaProg/duxviewer/tree/main/src/lib/services"><code>src/lib/services/</code></a> · <a href="https://github.com/bouajilaProg/duxviewer/tree/main/src/lib/cache"><code>cache/</code></a></dt><dd>Manage local paths, history, folder navigation, logs, and bounded page caching.</dd></div>
+          <div><dt><a href="https://github.com/bouajilaProg/duxviewer/tree/main/scripts"><code>scripts/</code></a> · <a href="https://github.com/bouajilaProg/duxviewer/tree/main/website"><code>website/</code></a></dt><dd>Bundle and package the app, build the static site, and maintain the public HTML and assets.</dd></div>
+        </dl>
+      </section>
+
+      <section aria-labelledby="engines">
+        <h2 id="engines">Document engines <a class="heading-link" href="#engines" aria-label="Link to Document engines">#</a></h2>
+        <dl class="developer-rows">
+          <div><dt>PDF · PDFium</dt><dd>A bundled shared library renders pages and extracts searchable text.</dd></div>
+          <div><dt>Word · Docboss</dt><dd>Reads DOC and DOCX, lays out pages, and rasterizes them. Font substitutions and complex layouts can affect fidelity.</dd></div>
+          <div><dt>Excel · Calamine</dt><dd>Reads XLS and XLSX sheets and saved values. The app does not recalculate formulas or run macros.</dd></div>
+          <div><dt>CSV · Rust <code>csv</code> crate</dt><dd>Indexes records and reads row windows for the GPUI grid.</dd></div>
+        </dl>
+        <p><a href="https://github.com/bouajilaProg/duxviewer/blob/main/docs/ENGINE-NOTES.md">Dependency pins and engine notes</a> · <a href="https://github.com/bouajilaProg/duxviewer/blob/main/docs/limitations.md">Known format limitations</a></p>
+      </section>
+
+      <section aria-labelledby="principles">
+        <h2 id="principles">Engineering principles <a class="heading-link" href="#principles" aria-label="Link to Engineering principles">#</a></h2>
+        <ul>
+          <li><strong>Use the native stack.</strong> Rust and GPUI keep the app free of an embedded browser and office suite. Graphics drivers, fonts, and bundled PDFium still matter for rendering and distribution.</li>
+          <li><strong>Keep documents local and read-only.</strong> Viewing needs no accounts, uploads, or telemetry. The app does store reading history and logs locally. Source documents stay untouched.</li>
+          <li><strong>Bound work and memory.</strong> Background loading, a bounded page cache, and windowed CSV reads keep work focused on what the user is viewing. Cache misses may require another render.</li>
+          <li><strong>Keep adapters focused.</strong> Shared Rust models separate document logic from GPUI. Multiple formats can share a view while engine-specific limitations remain visible and testable through fixtures.</li>
+        </ul>
+      </section>
+
+      <section aria-labelledby="performance">
+        <h2 id="performance">Performance <a class="heading-link" href="#performance" aria-label="Link to Performance">#</a></h2>
+        <p>The <a href="https://github.com/bouajilaProg/duxviewer/blob/main/docs/benchmarks.md">benchmark notes</a> record local CSV indexing and first-page PDF rendering measurements. They do not measure GUI first paint or GPU memory and are not CI thresholds.</p>
+        <p>For performance changes, record the build profile, hardware, fixture, and measurement method. Compare the same workload before and after the change.</p>
+      </section>
+
+      <section aria-labelledby="distribution">
+        <h2 id="distribution">Packaging and distribution <a class="heading-link" href="#distribution" aria-label="Link to Packaging and distribution">#</a></h2>
+        <p>The <a href="https://github.com/bouajilaProg/duxviewer/blob/main/.github/workflows/release.yml">release workflow</a> builds and smoke-tests x86_64 packages on Linux and Windows. Archives ship the executable, an app-relative PDFium library, and license notices. End users need compatible OS libraries, graphics drivers, and fonts.</p>
+        <p><a href="https://github.com/bouajilaProg/duxviewer/blob/main/docs/DISTRIBUTION.md">Packaging and runtime requirements</a> · <a href="https://github.com/bouajilaProg/duxviewer/releases">Releases and checksums</a></p>
+      </section>
+
+      <section aria-labelledby="issues">
+        <h2 id="issues">Find an issue <a class="heading-link" href="#issues" aria-label="Link to Find an issue">#</a></h2>
+        <p>Browse <a href="https://github.com/bouajilaProg/duxviewer/issues">open issues</a>, <a href="https://github.com/bouajilaProg/duxviewer/labels/good%20first%20issue">good first issues</a>, or <a href="https://github.com/bouajilaProg/duxviewer/labels/help%20wanted">help wanted</a>. If a filter is empty, check the full list or <a href="https://github.com/bouajilaProg/duxviewer/issues/new">open an issue</a> for a reproducible problem.</p>
+        <p>Include your app version, OS, expected behavior, and steps. For a rendering bug, include the page or cell and a small sample you can legally share.</p>
+      </section>
+
+      <section aria-labelledby="ways-to-help">
+        <h2 id="ways-to-help">Ways to help <a class="heading-link" href="#ways-to-help" aria-label="Link to Ways to help">#</a></h2>
+        <dl class="developer-rows">
+          <div><dt>Report a file that opens wrong</dt><dd>Point to the page or cell and show what you expected. Include a synthetic file or a sample you have permission to share. <a href="#issues">How to report it</a></dd></div>
+          <div><dt>Try the app on your desktop</dt><dd>Open a PDF and a spreadsheet, switch between them, and try the keyboard controls. Report what happened and include your OS and app version. <a href="./#download">Download DuxViewer</a></dd></div>
+          <div><dt>Improve the code or docs</dt><dd>Fix a reproducible issue or rewrite a build step that tripped you up. <a href="#source-map">Find the relevant code</a> or <a href="https://github.com/bouajilaProg/duxviewer/labels/documentation">browse documentation issues</a>.</dd></div>
+        </dl>
+        <details class="contribution-areas">
+          <summary>Browse contribution areas by skill</summary>
+          <dl class="developer-rows">
+            <div><dt>Rust and performance</dt><dd>Work on async loading, cache behavior, or CPU and memory use. Rust profiling and reproducible measurements help. Browse <a href="https://github.com/bouajilaProg/duxviewer/labels/enhancement">enhancements</a>.</dd></div>
+            <div><dt>GPUI and accessibility</dt><dd>Test or improve focus, keyboard navigation, and desktop controls. Manual keyboard testing helps even without GPUI experience. Browse <a href="https://github.com/bouajilaProg/duxviewer/labels/accessibility">accessibility</a>.</dd></div>
+            <div><dt>PDF rendering</dt><dd>Check page geometry, raster output, or text extraction against a reproducible PDF. Familiarity with document rendering helps. Browse <a href="https://github.com/bouajilaProg/duxviewer/labels/bug">bugs</a>.</dd></div>
+            <div><dt>Word rendering</dt><dd>Compare complex DOC and DOCX layouts, fonts, or right-to-left text against a reference reader. Office format knowledge and shareable fixtures help. Browse <a href="https://github.com/bouajilaProg/duxviewer/labels/bug">bugs</a>.</dd></div>
+            <div><dt>Spreadsheets and CSV</dt><dd>Reproduce missing cached values, date conversions, or delimiter and quoting problems. Spreadsheet and CSV experience helps. Browse <a href="https://github.com/bouajilaProg/duxviewer/labels/bug">bugs</a>.</dd></div>
+            <div><dt>Linux and Windows</dt><dd>Test packaged builds, pickers, graphics, or runtime dependencies on your OS. Shell and CI skills help with packaging fixes. Browse <a href="https://github.com/bouajilaProg/duxviewer/labels/help%20wanted">help wanted</a>.</dd></div>
+            <div><dt>Docs and translations</dt><dd>Improve an unclear setup step or propose a translation for the docs. Writing or language skills are enough to start. Browse <a href="https://github.com/bouajilaProg/duxviewer/labels/documentation">documentation</a>.</dd></div>
+            <div><dt>Testing and fixtures</dt><dd>Reproduce an issue, check a new build, or create a small synthetic file that shows the problem. Browse <a href="https://github.com/bouajilaProg/duxviewer/labels/bug">bugs</a> and the <a href="https://github.com/bouajilaProg/duxviewer/tree/main/tests/fixtures">existing fixtures</a>.</dd></div>
+          </dl>
+        </details>
+      </section>
+
+      <section aria-labelledby="guide">
+        <h2 id="guide">Pull request workflow <a class="heading-link" href="#guide" aria-label="Link to Pull request workflow">#</a></h2>
+        <p class="pr-policy"><strong>Every pull request needs a human author.</strong> We don’t accept AI-generated pull requests or PRs submitted by an AI agent. The person submitting the PR must review the full diff, run the relevant checks, and be able to explain the changes and respond to review.</p>
+        <ol>
+          <li>Find or open an issue. Discuss larger changes before starting.</li>
+          <li>Fork the repo, create a focused branch, and implement the change.</li>
+          <li>Run relevant checks, then open a PR explaining the problem, the fix, and what you verified.</li>
+          <li>Respond to review and note checks you could not run.</li>
+        </ol>
+        <h3>Before you submit</h3>
+        <ul>
+          <li>Keep the change focused and write clear commit messages.</li>
+          <li>Run formatting, linting, and applicable automated checks. Include a regression test when it helps.</li>
+          <li>Attach screenshots for visual changes and comparable measurements for performance claims where useful.</li>
+          <li>Update any docs affected by the change.</li>
+        </ul>
+        <p><a href="https://github.com/bouajilaProg/duxviewer/blob/main/CONTRIBUTING.md">Contributor guide</a></p>
+      </section>
+
+      <section aria-labelledby="guidelines">
+        <h2 id="guidelines">Code guidelines <a class="heading-link" href="#guidelines" aria-label="Link to Code guidelines">#</a></h2>
+        <p>Put view code in the presentation layer, format-specific logic in the adapters, and coordination in the app. Use synthetic or redistribution-licensed fixtures. Exclude personal documents, logs, secrets, and bundled build outputs from commits.</p>
+        <p>For engine changes, verify rendering and packaging. For read-only behavior, compare a sample’s bytes before and after opening it.</p>
+      </section>
+
+      <section aria-labelledby="troubleshooting">
+        <h2 id="troubleshooting">Troubleshooting <a class="heading-link" href="#troubleshooting" aria-label="Link to Troubleshooting">#</a></h2>
+        <div class="developer-faq">
+          <details><summary>Linux build reports a missing library</summary><p>Use the <a href="#setup">dependency command for your distro</a> to install the development headers and pkg-config tooling. Package availability can vary by release.</p></details>
+          <details><summary>PDFium fails to download or load</summary><p>Rerun the bundling script from a Linux x86_64 checkout. It verifies the download. Debug builds look under <code>vendor/pdfium/lib</code>. For unpackaged release builds, see the <a href="https://github.com/bouajilaProg/duxviewer/blob/main/docs/building.md#diagnostics-and-troubleshooting">PDFium override instructions</a>.</p></details>
+          <details><summary>The GUI fails to initialize</summary><p>On Linux, confirm you have a graphical session and a working Vulkan driver. Use the <a href="https://github.com/bouajilaProg/duxviewer/blob/main/docs/building.md#diagnostics-and-troubleshooting">headless inspection command</a> to check document loading separately.</p></details>
+          <details><summary>Word text wraps differently</summary><p>Check whether the fonts used by the file are installed. Font substitutions and complex layouts can change the rendering. Compare against the <a href="https://github.com/bouajilaProg/duxviewer/blob/main/docs/limitations.md">known limitations</a> before reporting it.</p></details>
+          <details><summary>Cargo reports a toolchain or Windows SDK error</summary><p>Check that Rust is at least 1.90 and rustfmt and Clippy are available. On Windows, see the <a href="https://github.com/bouajilaProg/duxviewer/blob/main/docs/building.md#windows-dependencies">build guide</a> for the C++ tools, Windows SDK, and <code>GPUI_FXC_PATH</code> override.</p></details>
+        </div>
+      </section>
+
+      <section aria-labelledby="roadmap" id="technical-docs">
+        <h2 id="roadmap">Roadmap <a class="heading-link" href="#roadmap" aria-label="Link to Roadmap">#</a></h2>
+        <p>Use <a href="https://github.com/bouajilaProg/duxviewer/issues">GitHub Issues</a> for proposals and current work. Start with the <a href="https://github.com/bouajilaProg/duxviewer/blob/main/docs/limitations.md">known limitations</a> for open compatibility and platform questions.</p>
+      </section>
+      <section aria-labelledby="security">
+        <h2 id="security">Security <a class="heading-link" href="#security" aria-label="Link to Security">#</a></h2>
+        <p>Read the <a href="https://github.com/bouajilaProg/duxviewer/blob/main/SECURITY.md">security policy</a> before reporting a vulnerability or sharing a sensitive document.</p>
+      </section>
+      <section aria-labelledby="license">
+        <h2 id="license">License <a class="heading-link" href="#license" aria-label="Link to License">#</a></h2>
+        <p>DuxViewer is distributed under the <a href="https://github.com/bouajilaProg/duxviewer/blob/main/LICENSE">MIT License</a>. Release packages include third-party notices.</p>
+      </section>
+      <section aria-labelledby="conduct">
+        <h2 id="conduct">Code of conduct <a class="heading-link" href="#conduct" aria-label="Link to Code of conduct">#</a></h2>
+        <p>Follow the <a href="https://github.com/bouajilaProg/duxviewer/blob/main/CODE_OF_CONDUCT.md">code of conduct</a> when participating in project discussions, issues, and reviews.</p>
+      </section>
+
+      <div class="developer-footer">
+        <a href="https://github.com/bouajilaProg/duxviewer/edit/main/website/contribute.html">Edit this page on GitHub</a>
+        <a href="#top">Back to top ↑</a>
+      </div>
+    </main>
+
+    <aside class="developer-outline" hidden>
+      <nav aria-label="On this page">
+        <h2>On this page</h2>
+        <div class="outline-links"></div>
+      </nav>
+    </aside>
+  </div>
 </body>
 </html>

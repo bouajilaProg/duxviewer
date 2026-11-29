@@ -2,6 +2,7 @@
 
 import argparse
 from html import escape
+from os import getenv
 from pathlib import Path
 import re
 import shutil
@@ -24,14 +25,32 @@ def command_from_guide(guide, heading):
     return match[1]
 
 
+def highlight_shell(command):
+    """Mark command names and flags in the build guide's shell snippets."""
+    tokens = re.compile(
+        r"(?P<command>^[ \t]*(?:sudo[ \t]+)?[\w-]+)"
+        r"|(?P<flag>(?<!\S)-[\w-]+)"
+        r"|(?P<comment>^[ \t]*\#.*)",
+        re.MULTILINE,
+    )
+    parts = []
+    start = 0
+    for token in tokens.finditer(command):
+        parts.append(escape(command[start:token.start()]))
+        parts.append(f'<span class="shell-{token.lastgroup}">{escape(token[0])}</span>')
+        start = token.end()
+    parts.append(escape(command[start:]))
+    return "".join(parts)
+
+
 def command_block(guide, key, heading):
     command_id = f"command-{key}"
     return f"""<div class="install-command">
   <div class="command-bar">
-    <span>{escape(heading)}</span>
+    <span><strong class="command-title">{escape(heading)}</strong> <span class="command-language">Bash</span></span>
     <button type="button" data-copy-command="{command_id}" aria-label="Copy {escape(heading)} commands" hidden>Copy</button>
   </div>
-  <pre tabindex="0" aria-label="{escape(heading)} commands"><code id="{command_id}">{escape(command_from_guide(guide, heading))}</code></pre>
+  <pre tabindex="0" aria-label="{escape(heading)} commands"><code id="{command_id}">{highlight_shell(command_from_guide(guide, heading))}</code></pre>
   <div class="copy-status" role="status"></div>
 </div>"""
 
@@ -64,9 +83,16 @@ def main():
     args = parser.parse_args()
     guide = (ROOT / "docs/building.md").read_text(encoding="utf-8")
     template = (ROOT / "website/contribute.html").read_text(encoding="utf-8")
+    version_file = "contribute-version.txt"
+    version = (ROOT / "website" / version_file).read_text(encoding="utf-8").strip()
+    if not re.fullmatch(r"\d+\.\d+\.\d+", version):
+        raise ValueError(f"Expected a MAJOR.MINOR.PATCH version in website/{version_file}")
+    if commit := getenv("GITHUB_SHA"):
+        version = f"{version}+{commit[:7]}"
     blocks = {
         "clone": command_block(guide, "clone", "Clone"),
         "distros": distro_commands(guide),
+        "pdfium": command_block(guide, "pdfium", "Prepare PDFium"),
         "run": command_block(guide, "run", "Build and run"),
         "checks": command_block(guide, "checks", "Checks"),
     }
@@ -77,7 +103,12 @@ def main():
         template = template.replace(marker, block)
 
     shutil.copytree(ROOT / "website", args.output)
+    template = template.replace(
+        "<!-- contribute-version -->",
+        f'<meta name="contribute-version" content="{escape(version)}">',
+    )
     (args.output / "contribute.html").write_text(template, encoding="utf-8")
+    (args.output / version_file).write_text(version + "\n", encoding="utf-8")
 
 
 if __name__ == "__main__":
