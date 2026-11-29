@@ -169,7 +169,7 @@ impl Viewer {
                 .map_err(|_| anyhow::anyhow!("Document worker failed"))?
                 .render(index, width)?;
             let mut rgba = pixels.rgba;
-            for pixel in rgba.chunks_exact_mut(4) {
+            for pixel in rgba.as_chunks_mut::<4>().0 {
                 pixel.swap(0, 2);
             }
             let buffer = image::RgbaImage::from_raw(pixels.width, pixels.height, rgba)
