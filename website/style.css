@@ -50,3 +50,13 @@
   padding: .5rem;
   text-align: start;
 }
+
+@media (max-width: 560px) {
+  .intro {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .intro h1 {
+    font-size: clamp(3rem, 13vw, 3.75rem);
+  }
+}
