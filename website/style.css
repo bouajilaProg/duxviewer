@@ -60,3 +60,61 @@
     font-size: clamp(3rem, 13vw, 3.75rem);
   }
 }
+
+.install-command {
+  margin-block: 1.25rem 1rem;
+}
+
+.command-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .5rem;
+  padding: .6rem .75rem;
+  border: 1px solid var(--line);
+  border-radius: 5px 5px 0 0;
+  background: var(--paper);
+  font-size: .875rem;
+  font-weight: 650;
+}
+
+.command-bar button {
+  padding: .35rem .85rem;
+  border: 1px solid var(--ink);
+  border-radius: 4px;
+  background: var(--accent);
+  color: var(--ink);
+  font: inherit;
+}
+
+.command-bar button:hover {
+  background: #ffda62;
+}
+
+.command-bar button:focus-visible,
+.install-command pre:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+
+.install-command pre {
+  margin: 0;
+  padding: .85rem .75rem;
+  border: 1px solid var(--line);
+  border-top: 0;
+  border-radius: 0 0 5px 5px;
+  background: var(--paper);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.install-command pre code {
+  font-size: .875rem;
+}
+
+.copy-status {
+  min-height: 1.5em;
+  margin: .25rem 0 0;
+  color: var(--muted);
+  font-size: .875rem;
+}
