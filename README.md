@@ -26,7 +26,7 @@
 
 ## Download & Install
 
-Use the install script for your platform. Both scripts verify the downloaded package and install DuxViewer for the current user. Run the same command again to update.
+Use the install script for your platform. Both scripts verify the downloaded package and install DuxViewer for the current user. The installers report each step, show the package version and any existing version, and ask before replacing an existing installation. They also offer to create a desktop menu entry on Linux or a Start menu shortcut on Windows.
 
 **Linux x86_64** — download and run the Bash installer:
 
@@ -44,7 +44,9 @@ Invoke-WebRequest -UseBasicParsing https://raw.githubusercontent.com/bouajilaPro
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File $installer
 ```
 
-Open **DuxViewer** from the Start menu. If the Microsoft Visual C++ runtime needs installing, Windows prompts for administrator approval.
+If you create the shortcut, open **DuxViewer** from the Start menu. Otherwise, launch it from your local Programs folder. If the Microsoft Visual C++ runtime needs installing, Windows prompts for administrator approval.
+
+If a package and its matching SHA-256 file are in your Downloads folder, the installer offers to use them. You can also pass a specific file with Linux `--archive FILE` or Windows `-ArchivePath FILE`. For unattended installs, use `--yes` or `-Yes` to approve replacement. Add `--desktop` or `-Shortcut` to create a menu entry without prompting.
 
 ### Portable packages
 
