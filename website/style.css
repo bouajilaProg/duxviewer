@@ -1,5 +1,6 @@
 :root {
   color-scheme: light;
+  scroll-padding-top: 6rem;
   --paper: #f8f7f2;
   --surface: #fffefb;
   --wash: #eeece3;
@@ -47,11 +48,17 @@ p { color: var(--muted); text-wrap: pretty; }
 }
 .section-heading p { max-width: 34ch; }
 .section-heading h2 { max-width: 19ch; }
-.skip { position: absolute; top: -5rem; left: 1rem; padding: .65rem 1rem; background: var(--accent); z-index: 2; }
+.skip { position: fixed; top: -5rem; left: 1rem; padding: .65rem 1rem; background: var(--accent); z-index: 2; }
 .skip:focus { top: .6rem; }
 
 .icon-library { position: absolute; width: 0; height: 0; overflow: hidden; }
 .icon { width: 1.15em; height: 1.15em; flex: none; }
+.site-header {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--paper);
+}
 .masthead {
   display: flex;
   flex-wrap: wrap;
@@ -280,8 +287,9 @@ footer p, footer a { font-size: .9rem; }
   .native-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 42rem) {
+  :root { scroll-padding-top: 9rem; }
   .masthead nav { gap: .5rem .9rem; }
-  #top nav { gap: .35rem .65rem; font-size: .875rem; }
+  #top .masthead nav { gap: .35rem .65rem; font-size: .875rem; }
   #top .nav-download { padding-inline: .5rem; }
   .section-heading { align-items: start; flex-direction: column; }
   .feature, .feature-reverse, .platforms, .contribute-callout, .faq { grid-template-columns: minmax(0, 1fr); }
