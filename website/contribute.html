@@ -5,8 +5,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="Build DuxViewer from source, explore its Rust and GPUI architecture, and contribute to the project.">
   <!-- contribute-version -->
+  <meta name="theme-color" content="#f8f7f2">
   <title>Developer portal · DuxViewer</title>
   <link rel="icon" href="assets/duck.svg" type="image/svg+xml">
+  <script src="theme.js"></script>
   <link rel="stylesheet" href="style.css">
   <link rel="stylesheet" href="developer.css">
   <script src="developer.js" defer></script>
@@ -16,7 +18,7 @@
 <body class="developer" id="top">
   <a class="skip" href="#main">Skip to content</a>
   <header class="site-header">
-    <div class="portal-width masthead">
+    <div class="wrap masthead">
       <a class="brand" href="./"><img src="assets/duck.svg" width="34" height="34" alt="">DuxViewer</a>
       <nav aria-label="Main navigation">
         <a href="./#download">Download</a>
@@ -24,27 +26,21 @@
         <a href="https://github.com/bouajilaProg/duxviewer">GitHub</a>
       </nav>
       <div class="portal-controls">
-        <button class="portal-control" type="button" id="sidebar-toggle" aria-controls="developer-nav" aria-expanded="true" hidden>
-          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg>
-          Sidebar
-        </button>
         <button class="portal-control" type="button" id="drawer-toggle" aria-controls="developer-drawer" aria-expanded="false" aria-haspopup="dialog" hidden>
           <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
           Sections
         </button>
-        <label class="portal-theme" hidden>
-          <span class="visually-hidden">Color theme</span>
-          <select id="developer-theme">
-            <option value="system">System theme</option>
-            <option value="light">Light theme</option>
-            <option value="dark">Dark theme</option>
-          </select>
-        </label>
+        <button class="theme-toggle" type="button" aria-label="Dark mode" aria-pressed="false" title="Dark mode" hidden>
+          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true">
+            <path class="theme-moon" d="M20.9 13.3A9 9 0 0 1 10.7 3.1a9 9 0 1 0 10.2 10.2Z"/>
+            <g class="theme-sun"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.4 1.4m11.2 11.2L19 19M5 19l1.4-1.4M17.6 6.4 19 5"/></g>
+          </svg>
+        </button>
       </div>
     </div>
   </header>
 
-  <div class="portal-width portal-layout">
+  <div class="wrap portal-layout">
     <aside class="developer-sidebar" id="developer-sidebar">
       <nav class="developer-nav" id="developer-nav" aria-label="Developer sections">
         <div>
@@ -88,9 +84,15 @@
     </dialog>
 
     <main class="developer-content" id="main" tabindex="-1">
-      <nav class="breadcrumb" aria-label="Breadcrumb">
-        <a href="./">DuxViewer</a><span aria-hidden="true">/</span><span aria-current="page">Developers</span>
-      </nav>
+      <div class="developer-toolbar">
+        <nav class="breadcrumb" aria-label="Breadcrumb">
+          <a href="./">DuxViewer</a><span aria-hidden="true">/</span><span aria-current="page">Developers</span>
+        </nav>
+        <button class="portal-control" type="button" id="sidebar-toggle" aria-controls="developer-sidebar" aria-expanded="true" hidden>
+          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg>
+          <span>Hide sidebar</span>
+        </button>
+      </div>
       <section class="developer-intro">
         <h1 id="overview">Build with us.</h1>
         <p>Help build a lightweight, native, private document viewer powered by Rust and GPUI.</p>

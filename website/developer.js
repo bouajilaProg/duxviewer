@@ -12,34 +12,12 @@ const outline = document.querySelector(".developer-outline");
 const outlineLinks = outline.querySelector(".outline-links");
 const header = document.querySelector(".site-header");
 
-const theme = document.querySelector("#developer-theme");
-function applyTheme(value) {
-  if (value === "light" || value === "dark") portal.dataset.theme = value;
-  else delete portal.dataset.theme;
-}
-
-try {
-  const saved = localStorage.getItem("duxviewer-theme");
-  if (saved === "light" || saved === "dark") theme.value = saved;
-} catch {
-  // The system preference still works if storage is unavailable.
-}
-applyTheme(theme.value);
-theme.addEventListener("change", () => {
-  applyTheme(theme.value);
-  try {
-    localStorage.setItem("duxviewer-theme", theme.value);
-  } catch {
-    // Keep the current selection for this visit.
-  }
-});
-theme.closest("label").hidden = false;
-
 let collapsed = false;
 let jumpTarget;
 function syncSidebar() {
   sidebar.hidden = !narrowLayout.matches && collapsed;
-  sidebarToggle.setAttribute("aria-expanded", String(!collapsed));
+  sidebarToggle.setAttribute("aria-expanded", String(!sidebar.hidden));
+  sidebarToggle.querySelector("span").textContent = sidebar.hidden ? "Show sidebar" : "Hide sidebar";
   if (!narrowLayout.matches && drawer.open) drawer.close();
 }
 sidebarToggle.addEventListener("click", () => {
