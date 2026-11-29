@@ -22,7 +22,7 @@
 
 ---
 
-[Visit the DuxViewer website](https://duxviewer.quartzturnip32.chatgpt.site) for features and downloads.
+[Visit the DuxViewer website](https://bouajilaprog.github.io/duxviewer/) for features and downloads.
 
 ## Download & Install
 
