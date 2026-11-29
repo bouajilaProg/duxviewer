@@ -35,8 +35,8 @@
   font-size: .875rem;
 }
 .portal-control:hover { background: var(--wash); }
-.developer-toolbar { display: flex; justify-content: space-between; align-items: center; gap: .5rem; }
-#sidebar-toggle { min-height: 2rem; padding: .15rem .5rem; }
+#sidebar-toggle { justify-self: end; width: 2.25rem; min-height: 2.25rem; justify-content: center; padding: 0; }
+#sidebar-toggle:focus-visible { outline-offset: -4px; }
 
 .portal-layout {
   display: grid;
@@ -45,7 +45,7 @@
   align-items: start;
 }
 .developer[data-sidebar="collapsed"] .portal-layout {
-  grid-template-columns: minmax(0, 1fr) 10.5rem;
+  grid-template-columns: 2.25rem minmax(0, 1fr) 10.5rem;
 }
 .developer-sidebar, .developer-outline {
   position: sticky;
@@ -55,7 +55,8 @@
   scrollbar-width: thin;
   padding-block: 1.5rem;
 }
-.developer-sidebar { border-inline-end: 1px solid var(--line); padding-inline-end: .85rem; }
+.developer-sidebar { display: grid; gap: .75rem; border-inline-end: 1px solid var(--line); padding-inline-end: .85rem; }
+.developer[data-sidebar="collapsed"] .developer-sidebar { border-inline-end: 0; padding-inline-end: 0; }
 .developer-nav > div + div { margin-top: 1rem; }
 .developer-nav h2, .developer-outline h2 {
   font-size: .875rem;
@@ -81,7 +82,7 @@
 .developer-outline .outline-links { border-inline-start: 1px solid var(--line); }
 .developer-outline [aria-current="location"] { box-shadow: -2px 0 0 var(--accent); }
 
-.developer-content { min-width: 0; padding-block: 1.35rem 3rem; }
+.developer-content { min-width: 0; padding-block: 1.5rem 3rem; }
 .developer-content > section { padding-block: 1.55rem; border-bottom: 1px solid var(--line); }
 .developer-content h1 { font-size: clamp(2.15rem, 4vw, 3rem); letter-spacing: -.045em; line-height: 1.12; }
 .developer-content h2 { font-size: clamp(1.45rem, 3vw, 1.8rem); line-height: 1.22; letter-spacing: -.03em; }
@@ -212,13 +213,13 @@
 
 @media (max-width: 71rem) {
   .portal-layout { grid-template-columns: 12rem minmax(0, 1fr); }
-  .developer[data-sidebar="collapsed"] .portal-layout { grid-template-columns: minmax(0, 1fr); }
+  .developer[data-sidebar="collapsed"] .portal-layout { grid-template-columns: 2.25rem minmax(0, 1fr); }
   .developer-outline { display: none; }
 }
 
 @media (max-width: 52rem) {
   :root:has(.developer) { scroll-padding-top: calc(var(--portal-header, 7.5rem) + .75rem); }
-  .portal-layout { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .portal-layout, .developer[data-sidebar="collapsed"] .portal-layout { grid-template-columns: minmax(0, 1fr); gap: 0; }
   .developer[data-drawer-ready] .developer-sidebar { display: none; }
   .developer-sidebar { position: static; max-height: none; border-inline-end: 0; border-bottom: 1px solid var(--line); }
   .developer-sidebar .developer-nav { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .8rem; }

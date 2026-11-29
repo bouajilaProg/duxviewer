@@ -42,6 +42,9 @@
 
   <div class="wrap portal-layout">
     <aside class="developer-sidebar" id="developer-sidebar">
+      <button class="portal-control" type="button" id="sidebar-toggle" aria-controls="developer-nav" aria-expanded="true" aria-label="Hide sidebar" title="Hide sidebar" hidden>
+        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg>
+      </button>
       <nav class="developer-nav" id="developer-nav" aria-label="Developer sections">
         <div>
           <h2>Getting started</h2>
@@ -84,15 +87,9 @@
     </dialog>
 
     <main class="developer-content" id="main" tabindex="-1">
-      <div class="developer-toolbar">
-        <nav class="breadcrumb" aria-label="Breadcrumb">
-          <a href="./">DuxViewer</a><span aria-hidden="true">/</span><span aria-current="page">Developers</span>
-        </nav>
-        <button class="portal-control" type="button" id="sidebar-toggle" aria-controls="developer-sidebar" aria-expanded="true" hidden>
-          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg>
-          <span>Hide sidebar</span>
-        </button>
-      </div>
+      <nav class="breadcrumb" aria-label="Breadcrumb">
+        <a href="./">DuxViewer</a><span aria-hidden="true">/</span><span aria-current="page">Developers</span>
+      </nav>
       <section class="developer-intro">
         <h1 id="overview">Build with us.</h1>
         <p>Help build a lightweight, native, private document viewer powered by Rust and GPUI.</p>

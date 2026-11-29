@@ -15,9 +15,11 @@ const header = document.querySelector(".site-header");
 let collapsed = false;
 let jumpTarget;
 function syncSidebar() {
-  sidebar.hidden = !narrowLayout.matches && collapsed;
-  sidebarToggle.setAttribute("aria-expanded", String(!sidebar.hidden));
-  sidebarToggle.querySelector("span").textContent = sidebar.hidden ? "Show sidebar" : "Hide sidebar";
+  navigation.hidden = !narrowLayout.matches && collapsed;
+  const label = navigation.hidden ? "Show sidebar" : "Hide sidebar";
+  sidebarToggle.setAttribute("aria-expanded", String(!navigation.hidden));
+  sidebarToggle.setAttribute("aria-label", label);
+  sidebarToggle.title = label;
   if (!narrowLayout.matches && drawer.open) drawer.close();
 }
 sidebarToggle.addEventListener("click", () => {
@@ -70,6 +72,21 @@ navigation.addEventListener("click", event => {
 let active;
 let outlineGroup;
 let frame = 0;
+let selectedByLink;
+
+function selectFragment(hash) {
+  const target = document.getElementById(hash.slice(1));
+  const headingId = target?.closest("section[aria-labelledby]")?.getAttribute("aria-labelledby");
+  selectedByLink = sections.find(section => section.heading === target || section.heading.id === headingId);
+  queueSectionUpdate();
+}
+
+function resumeScrollTracking() {
+  if (!selectedByLink) return;
+  selectedByLink = undefined;
+  queueSectionUpdate();
+}
+
 function updateSection() {
   frame = 0;
   const scrollRoot = document.scrollingElement;
@@ -80,10 +97,9 @@ function updateSection() {
     current = section;
   }
   if (scrollRoot.scrollTop + window.innerHeight >= scrollRoot.scrollHeight - 2) {
-    const target = sections.find(section => section.link.hash === location.hash);
-    const targetTop = target?.heading.getBoundingClientRect().top;
-    current = targetTop >= edge && targetTop < window.innerHeight ? target : sections.at(-1);
+    current = sections.at(-1);
   }
+  current = selectedByLink ?? current;
   if (active === current) return;
   active?.link.removeAttribute("aria-current");
   current.link.setAttribute("aria-current", "location");
@@ -108,7 +124,25 @@ function updateHeaderHeight() {
 }
 new ResizeObserver(updateHeaderHeight).observe(header);
 window.addEventListener("scroll", queueSectionUpdate, { passive: true });
-window.addEventListener("hashchange", queueSectionUpdate);
+window.addEventListener("hashchange", () => selectFragment(location.hash));
+window.addEventListener("wheel", resumeScrollTracking, { passive: true });
+window.addEventListener("touchmove", resumeScrollTracking, { passive: true });
+document.addEventListener("pointerdown", event => {
+  if (event.clientX >= document.documentElement.clientWidth) resumeScrollTracking();
+});
+document.addEventListener("keydown", event => {
+  if (event.target.closest("button, input, select, textarea, [contenteditable]")) return;
+  if (["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "].includes(event.key)) {
+    resumeScrollTracking();
+  }
+});
+document.addEventListener("click", event => {
+  const link = event.target.closest("a[href^='#']");
+  if (link && !event.defaultPrevented && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) {
+    selectFragment(link.hash);
+  }
+});
 window.addEventListener("resize", queueSectionUpdate);
 outline.hidden = false;
 updateHeaderHeight();
+selectFragment(location.hash);
