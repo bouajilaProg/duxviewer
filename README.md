@@ -26,6 +26,28 @@
 
 ## Download & Install
 
+Use the install script for your platform. Both scripts verify the downloaded package and install DuxViewer for the current user. Run the same command again to update.
+
+**Linux x86_64** — download and run the Bash installer:
+
+```sh
+curl -fL https://raw.githubusercontent.com/bouajilaProg/duxviewer/main/scripts/install.sh -o duxviewer-install.sh && bash duxviewer-install.sh
+```
+
+Launch with `~/.local/bin/duxviewer`. On Ubuntu 24.04 the script uses `sudo` if it detects missing linked libraries. A working Vulkan driver is required.
+
+**Windows x86_64** — run this in 64-bit Windows PowerShell:
+
+```powershell
+$installer = Join-Path $env:TEMP 'duxviewer-install.ps1'
+Invoke-WebRequest -UseBasicParsing https://raw.githubusercontent.com/bouajilaProg/duxviewer/main/scripts/install.ps1 -OutFile $installer -ErrorAction Stop
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File $installer
+```
+
+Open **DuxViewer** from the Start menu. If the Microsoft Visual C++ runtime needs installing, Windows prompts for administrator approval.
+
+### Portable packages
+
 Download a ready-to-run package from the [latest GitHub release](https://github.com/bouajilaProg/duxviewer/releases/latest). No Rust toolchain is needed.
 
 | Platform | Download | Install |
