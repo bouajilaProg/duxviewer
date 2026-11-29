@@ -4,6 +4,9 @@ on:
     branches: [main]
     paths:
       - 'website/**'
+      - 'docs/**'
+      - 'CONTRIBUTING.md'
+      - 'scripts/build-website.py'
       - '.github/workflows/pages.yml'
   workflow_dispatch:
 permissions:
@@ -24,9 +27,14 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: actions/configure-pages@v6
+      - name: Render contributor documentation
+        run: |
+          python3 -m venv "$RUNNER_TEMP/website-venv"
+          "$RUNNER_TEMP/website-venv/bin/pip" install Markdown==3.11
+          "$RUNNER_TEMP/website-venv/bin/python" scripts/build-website.py "$RUNNER_TEMP/duxviewer-site"
       - uses: actions/upload-pages-artifact@v5
         with:
-          path: website
+          path: ${{ runner.temp }}/duxviewer-site
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v5

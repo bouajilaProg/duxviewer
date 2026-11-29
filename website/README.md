@@ -1,10 +1,10 @@
 # DuxViewer website
 
-Plain HTML and CSS with local assets. No framework, package installation, CSS CDN, or build step is required.
+Plain HTML and CSS with local assets. The GitHub Pages workflow renders the contributor Markdown into the Contribute page.
 
 - Edit `index.html`, `style.css`, and files in `assets/` directly.
-- Open `index.html` locally to review the page, or serve this directory with any static HTTP server for video and caption testing.
-- Pushing changes to `website/` on `main` deploys through `.github/workflows/pages.yml`. The workflow can also run manually.
+- Open `index.html` locally to review the homepage. To preview the full site with contributor docs, install Python Markdown 3.11 in a virtual environment and run `python scripts/build-website.py /path/to/new-output-directory` from the repository root. Serve the output directory with a static HTTP server for video and caption testing.
+- Pushing website or contributor doc changes to `main` deploys through `.github/workflows/pages.yml`. The workflow can also run manually.
 - GitHub Pages must use **GitHub Actions** as its publishing source in the repository's Pages settings.
 - Public URL: https://bouajilaprog.github.io/duxviewer/
 
