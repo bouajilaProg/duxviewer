@@ -1,25 +1,21 @@
-# Contributing
+# Contributing to DuxViewer
 
-Use Rust 1.90 or newer. Linux is the tested development target.
+DuxViewer is a native, open-source document viewer built with Rust and GPUI. You can help by reporting a compatibility problem, testing the desktop app, improving the documentation, or submitting a code change.
 
-On Debian/Ubuntu, typical development packages are `build-essential`, `pkg-config`, `libfontconfig1-dev`, `libfreetype6-dev`, `libwayland-dev`, `libxkbcommon-dev`, `libxkbcommon-x11-dev`, `libxcb1-dev`, `libx11-dev`, `libvulkan-dev`, `libssl-dev`, and a working Vulkan driver. On Arch use the corresponding base-devel, fontconfig, freetype2, wayland, libxkbcommon, libxkbcommon-x11, libxcb, libx11, vulkan-headers, vulkan-icd-loader and openssl packages. A desktop session is needed for the GUI; backend tests do not require one.
+## Find something to work on
 
-```sh
-bash scripts/bundle-pdfium.sh
-cargo fmt --all -- --check
-cargo test --locked
-cargo clippy --locked --all-targets -- -D warnings
-cargo build --locked
-cargo test --locked renders_pdf -- --ignored
-```
+Browse [open issues](https://github.com/bouajilaProg/duxviewer/issues) and [good first issues](https://github.com/bouajilaProg/duxviewer/labels/good%20first%20issue). If your idea has no issue, open one before starting a large change. For a bug, include the app version, OS, steps to reproduce, and what you expected. See [known limitations](docs/limitations.md) for current compatibility boundaries.
 
-Optional upstream-engine fixture checks are ignored in the default suite and require explicit local fixtures:
+## Send a pull request
 
-```sh
-DUXVIEWER_FIXTURES=/path/to/calamine/tests cargo test opens_both_excel -- --ignored
-DUXVIEWER_WORD_FIXTURE=/path/to/sample.docx cargo test renders_word_fixture -- --ignored
-```
+1. Fork the repo and make a branch for one focused change.
+2. Follow the [build guide](docs/building.md) to set up your machine.
+3. Implement the change. Use the [source map](docs/architecture.md) to find the relevant component and add a regression test where it helps.
+4. Run the relevant checks from the build guide. For engine changes, check rendering and packaging too. See [engine notes](docs/ENGINE-NOTES.md) for pins and [distribution](docs/DISTRIBUTION.md) for packaging.
+5. Open a pull request with the problem, the result, and what you checked. Mention any limitations or checks you could not run.
 
-Use public, licensed test fixtures or synthetic fixtures. Never commit personal documents, logs, history, secrets, or bundled build outputs. Do not edit input documents during tests; compare their bytes when validating a backend. Engine dependencies are pinned; test rendering and packaging before updating them. The small vendored xattr compatibility patch is documented in `vendor/xattr/DUXVIEWER-PATCH.md`.
+## Document fixtures
 
-Keep presentation under `pages`, document logic under `lib`, and application coordination under `app`. Move one kanban card at a time through reviewable implementation and validation, and commit each completed card separately. Describe limitations and unavailable checks explicitly.
+Use synthetic files or public files with a license that permits redistribution. When validating that a backend leaves a document untouched, compare its bytes before and after opening or rendering it. Keep personal documents, logs, history, secrets, and bundled build output out of Git. Review logs and screenshots for private paths before sharing them.
+
+See [verification](docs/VERIFICATION.md#optional-fixture-checks) for optional upstream fixture checks, the [code of conduct](CODE_OF_CONDUCT.md) for participation guidelines, and the [security policy](SECURITY.md) for sensitive reports.

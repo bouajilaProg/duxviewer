@@ -14,3 +14,7 @@ The Windows bundling script uses the corresponding pinned x64 PDFium DLL. Run `p
 The packages rely on system graphics drivers and installed fonts. The Linux installer can install missing linked libraries on Ubuntu 24.04. The Windows installer can prompt for administrator approval to install the Microsoft Visual C++ runtime. Both installers accept a local archive with its matching checksum.
 
 For an explicit development override, `DUXVIEWER_PDFIUM` may point to a compatible PDFium shared library. Development builds also check `vendor/pdfium/lib`; release builds only use the app-relative library or the explicit override.
+
+## Installer options
+
+Pass `--archive FILE` on Linux or `-ArchivePath FILE` on Windows to use an explicit local archive. Put its matching `.sha256` file beside it. For unattended replacement, pass `--yes` or `-Yes`. Add `--desktop` or `-Shortcut` to create the corresponding menu entry.

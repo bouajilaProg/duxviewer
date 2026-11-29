@@ -1,6 +1,6 @@
 # DuxViewer
 
-[![GitHub stars](https://img.shields.io/github/stars/bouajilaProg/duxviewer?style=flat&logo=github)](https://github.com/bouajilaProg/duxviewer/stargazers) [![Issues](https://img.shields.io/github/issues/bouajilaProg/duxviewer?style=flat&logo=github)](https://github.com/bouajilaProg/duxviewer/issues) [![License: MIT](https://img.shields.io/badge/license-MIT-brightgreen?style=flat)](LICENSE) [![Build Status](https://img.shields.io/github/actions/workflow/status/bouajilaProg/duxviewer/check.yml?branch=main&style=flat&logo=github)](https://github.com/bouajilaProg/duxviewer/actions/workflows/check.yml) [![Latest release](https://img.shields.io/github/v/release/bouajilaProg/duxviewer?style=flat&logo=github)](https://github.com/bouajilaProg/duxviewer/releases/latest) [![Rust](https://img.shields.io/badge/Rust-1.90%2B-orange?style=flat&logo=rust)](https://www.rust-lang.org/)
+[![GitHub stars](https://img.shields.io/github/stars/bouajilaProg/duxviewer?style=flat&logo=github)](https://github.com/bouajilaProg/duxviewer) [![Issues](https://img.shields.io/github/issues/bouajilaProg/duxviewer?style=flat&logo=github)](https://github.com/bouajilaProg/duxviewer/issues) [![License: MIT](https://img.shields.io/badge/license-MIT-brightgreen?style=flat)](LICENSE) [![Build Status](https://img.shields.io/github/actions/workflow/status/bouajilaProg/duxviewer/check.yml?branch=main&style=flat&logo=github)](https://github.com/bouajilaProg/duxviewer/actions/workflows/check.yml) [![Latest release](https://img.shields.io/github/v/release/bouajilaProg/duxviewer?style=flat&logo=github)](https://github.com/bouajilaProg/duxviewer/releases/latest) [![Rust](https://img.shields.io/badge/Rust-1.90%2B-orange?style=flat&logo=rust)](https://www.rust-lang.org/)
 
 DuxViewer is a local, read-only desktop viewer for PDF, Word, Excel, and CSV files. It runs offline on Linux and Windows x86_64.
 
@@ -32,71 +32,7 @@ Prefer to extract the app yourself? Get the Linux `.tar.gz` or Windows `.zip` fr
 
 ## Developer setup
 
-Install Rust 1.90 or newer. Clone the repository:
-
-```sh
-git clone https://github.com/bouajilaProg/duxviewer.git
-cd duxviewer
-```
-
-### Linux dependencies
-
-#### Debian / Ubuntu / Linux Mint / Pop!_OS
-```sh
-sudo apt update
-sudo apt install -y build-essential pkg-config libfontconfig1-dev \
-    libfreetype6-dev libwayland-dev libxkbcommon-dev libxkbcommon-x11-dev \
-    libxcb1-dev libx11-dev libvulkan-dev libssl-dev
-```
-
-#### Arch Linux / Manjaro / EndeavourOS
-```sh
-sudo pacman -S --needed base-devel pkgconf fontconfig freetype2 wayland \
-    libxkbcommon libxcb libx11 vulkan-headers vulkan-icd-loader openssl
-```
-
-#### Fedora / RHEL
-```sh
-sudo dnf install -y gcc gcc-c++ pkgconfig fontconfig-devel freetype-devel \
-    wayland-devel libxkbcommon-devel libxkbcommon-x11-devel libxcb-devel \
-    libX11-devel vulkan-loader-devel openssl-devel
-```
-
-Bundle PDFium and run a sample document:
-
-```sh
-bash scripts/bundle-pdfium.sh
-cargo run --locked -- examples/samples/annual_report.pdf
-```
-
-### Windows dependencies
-
-Install the Visual Studio C++ build tools, Windows SDK (including `fxc.exe`), PowerShell 7, and Python 3 for packaging. Set `GPUI_FXC_PATH` to the SDK's x64 `fxc.exe` if GPUI cannot find it.
-
-```powershell
-pwsh -File scripts/bundle-pdfium.ps1
-cargo run --locked -- examples/samples/annual_report.pdf
-```
-
-The bundling scripts fetch pinned PDFium binaries and verify their checksums. Debug builds resolve PDFium from `vendor/pdfium/lib`. For an unpackaged release build, point `DUXVIEWER_PDFIUM` at the library explicitly or use the platform packaging script.
-
-### Installer options
-
-Pass `--archive FILE` on Linux or `-ArchivePath FILE` on Windows to use an explicit local archive. Put its matching `.sha256` file beside it. For unattended replacement, pass `--yes` or `-Yes`. Add `--desktop` or `-Shortcut` to create the corresponding menu entry.
-
-## Checks and diagnostics
-
-```sh
-cargo fmt --all -- --check
-cargo test --locked
-cargo test --locked renders_pdf -- --ignored
-cargo clippy --locked --all-targets -- -D warnings
-cargo build --locked
-```
-
-`cargo run --locked -- --inspect examples/samples/annual_report.pdf` opens the file and renders the first page without a desktop session. Use `cargo run --locked -- --log-dir` to locate the logs. Set `RUST_LOG=duxviewer=debug,warn` for more detail.
-
-See [CONTRIBUTING.md](CONTRIBUTING.md) for optional fixtures and [the verification record](docs/VERIFICATION.md) for checks and limitations.
+See the [build guide](docs/building.md) for Linux and Windows dependencies, PDFium setup, build commands, checks, and diagnostics.
 
 ## Packaging and releases
 
@@ -117,6 +53,6 @@ Both archives include PDFium, license notices, and a sibling SHA-256 checksum. P
 
 ## Contributing
 
-Read the [contributor guide](CONTRIBUTING.md), [engine notes](docs/ENGINE-NOTES.md), and [distribution docs](docs/DISTRIBUTION.md). The [Contribute page](https://bouajilaprog.github.io/duxviewer/contribute.html) also publishes these docs with the verification record.
+Start with the [Contribute page](https://bouajilaprog.github.io/duxviewer/contribute.html) or the [contributor guide](CONTRIBUTING.md). See [verification](docs/VERIFICATION.md) for recorded checks and [known limitations](docs/limitations.md) for compatibility details.
 
 DuxViewer is released under the [MIT License](LICENSE).

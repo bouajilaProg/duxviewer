@@ -277,8 +277,18 @@ footer p, footer a { font-size: .9rem; }
 .contributor-docs section { border-top: 1px solid var(--line); margin-top: 2.5rem; padding-top: 2rem; }
 .docs-index { display: flex; flex-wrap: wrap; gap: .75rem 1.5rem; margin-block: 2rem; }
 .contributor-docs pre { background: var(--wash); overflow-x: auto; padding: 1rem; }
-.contributor-docs table { width: 100%; border-collapse: collapse; }
-.contributor-docs :is(th, td) { border-bottom: 1px solid var(--line); padding: .5rem; text-align: start; overflow-wrap: anywhere; }
+.contributor-docs .install-command pre { background: var(--paper); }
+.distro-tabs { display: flex; flex-wrap: wrap; gap: .4rem; }
+.distro-tabs button {
+  min-height: 2.75rem;
+  padding: .4rem .7rem;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--ink);
+  font-weight: 650;
+}
+.distro-tabs button[aria-selected="true"] { border-color: var(--ink); background: var(--accent); }
 
 @media (max-width: 53rem) {
   .hero { grid-template-columns: minmax(0, 1fr); }

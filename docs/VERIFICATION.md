@@ -32,8 +32,19 @@ The actual Linux Wayland/Hyprland application was exercised with native mouse/ke
 
 Keyboard focus traversal is being checked separately before final handoff. External OS drag-and-drop, screen-reader announcements, every conditional retry scenario, and opening the log directory in every file manager have not been exhaustively automated. Those paths were inspected in code. The portal emitted a nonfatal zbus properties-cache warning in this desktop session; opening/canceling/selecting still worked.
 
-## Performance observation
-
-One local optimized headless run indexed a synthetic **16,877,991-byte CSV**, **100,001 rows × 20 columns**, in **19 ms backend elapsed time**, **23 ms wall time**, with **20,060 KiB peak process RSS** measured using Python `resource.getrusage`. This measures backend indexing, not GUI memory, GPU allocation or time to first painted frame. It is not a general benchmark or performance guarantee. A separate packaged-PDF inspection rendered its first page at 720 × 1019 pixels in 249 ms on this machine.
+## Coverage limits
 
 This local verification session did not cover Windows or macOS builds, older-glibc binary compatibility, clean-machine installation, or pixel equivalence to Microsoft Office. The later GitHub release workflow smoke-tests extracted Linux and Windows packages against PDF, DOCX, XLSX, and CSV fixtures. The local archive requires glibc 2.44+; building from source uses the target system's baseline. Word text spacing for complex scripts/layouts is approximate.
+
+See [Benchmarks](benchmarks.md) for the original performance observations.
+
+## Optional fixture checks
+
+Optional upstream-engine fixture checks are ignored in the default suite and require explicit local fixtures:
+
+```sh
+DUXVIEWER_FIXTURES=/path/to/calamine/tests cargo test opens_both_excel -- --ignored
+DUXVIEWER_WORD_FIXTURE=/path/to/sample.docx cargo test renders_word_fixture -- --ignored
+```
+
+Use fixtures you have permission to share or synthetic files. See the [contributor guide](../CONTRIBUTING.md#document-fixtures).

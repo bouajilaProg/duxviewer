@@ -27,11 +27,8 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: actions/configure-pages@v6
-      - name: Render contributor documentation
-        run: |
-          python3 -m venv "$RUNNER_TEMP/website-venv"
-          "$RUNNER_TEMP/website-venv/bin/pip" install Markdown==3.11
-          "$RUNNER_TEMP/website-venv/bin/python" scripts/build-website.py "$RUNNER_TEMP/duxviewer-site"
+      - name: Build the static site
+        run: python3 scripts/build-website.py "$RUNNER_TEMP/duxviewer-site"
       - uses: actions/upload-pages-artifact@v5
         with:
           path: ${{ runner.temp }}/duxviewer-site
