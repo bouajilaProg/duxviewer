@@ -1,5 +1,13 @@
 # Verification record
 
+## Text selection follow-up, 2026-12-05
+
+`cargo test --locked`: 25 passed, 6 optional checks ignored. `cargo test --locked pdf -- --include-ignored`: all 4 PDF checks passed with bundled PDFium. Formatting and `cargo clippy --locked --all-targets -- -D warnings` passed.
+
+The running Linux Wayland/Hyprland app was checked with native input and clipboard inspection: forward/reverse PDF selection copied `DuxViewer duck fixture`; Ctrl+A copied both PDF pages; Word drag selection copied `Synthetic fixture. Search for duck.`; Word select-all included both pages and Arabic text. Screenshots confirmed selection alignment after zoom and fit-page. Unicode byte boundaries, reversed page ranges, whitespace, empty text, geometry and invalid page indices have focused tests. Generation checks and selection clearing on open/home were inspected in code. Windows, other monitor scale factors, injected extraction errors and exhaustive rapid switching were not tested in this follow-up.
+
+Scoped design review: Hard Gate PASS; Purpose Gate PASS (yellow marks selected text); Liveliness PASS (existing document focus and ENERGY 1 / RHYTHM 1 / MOTION 1 retained); Craftsmanship PASS (existing layout preserved, highlights inspected, copy behavior verified). No new artwork, navigation or decorative styling was introduced.
+
 Local verification on 2026-11-27. This records executed checks and practical limits, not Office-equivalent fidelity.
 
 Engine probes so far: PDFium opened a generated PDF and rendered at 600px wide; docboss rendered an upstream rich DOCX at 596 × 842 with zero raster diagnostics. Calamine opened upstream XLS and XLSX fixtures. Unit tests cover CSV quotes/multiline/BOM, sparse CSV seeks, delimiter overrides, history, folder ordering, invalid headers, Excel missing formula results and cache eviction.

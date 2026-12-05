@@ -29,6 +29,7 @@ actions!(
         ZoomIn,
         ZoomOut,
         CopySelection,
+        SelectDocumentText,
         CellUp,
         CellDown,
         CellLeft,
@@ -101,6 +102,11 @@ pub struct Viewer {
     pub grid_scroll: UniformListScrollHandle,
     pub selection: Option<(crate::core::document::Cell, crate::core::document::Cell)>,
     pub selected_text: String,
+    pub document_selection: Option<crate::core::document::text::TextSelection>,
+    pub selecting_text: bool,
+    pub page_text: crate::core::cache::ByteCache<usize, Arc<crate::core::document::text::PageText>>,
+    pub text_pending: std::collections::HashSet<usize>,
+    pub text_errors: std::collections::HashMap<usize, String>,
     pub search: SearchUi,
     pub search_visible: bool,
     pub sheet_options_visible: bool,
@@ -146,6 +152,11 @@ impl Viewer {
             grid_scroll: UniformListScrollHandle::new(),
             selection: None,
             selected_text: String::new(),
+            document_selection: None,
+            selecting_text: false,
+            page_text: crate::core::cache::ByteCache::new(16 * 1024 * 1024),
+            text_pending: Default::default(),
+            text_errors: Default::default(),
             search: SearchUi::new(window, cx),
             status: "Read only · files stay on this computer".into(),
         };
@@ -347,6 +358,7 @@ impl Viewer {
         }));
     }
     pub(crate) fn home(&mut self, cx: &mut Context<Self>) {
+        self.clear_document_selection();
         self.save_position();
         self.search.cancel();
         self.pages.clear();
@@ -390,6 +402,7 @@ impl Viewer {
         self.load_path(path, None, cx);
     }
     pub fn load_path(&mut self, path: PathBuf, delimiter: Option<u8>, cx: &mut Context<Self>) {
+        self.clear_document_selection();
         self.save_position();
         self.search.cancel();
         self.generation += 1;
@@ -536,6 +549,8 @@ impl Render for Viewer {
                 cx.notify();
             }))
             .on_action(cx.listener(|this, _: &Dismiss, window, cx| {
+                this.document_selection = None;
+                this.selecting_text = false;
                 this.search.cancel();
                 this.search_visible = false;
                 this.focus.focus(window);
@@ -559,6 +574,20 @@ impl Render for Viewer {
             .on_action(cx.listener(|this, _: &ZoomIn, _, cx| this.zoom_by(1.25, cx)))
             .on_action(cx.listener(|this, _: &ZoomOut, _, cx| this.zoom_by(0.8, cx)))
             .on_action(cx.listener(|this, _: &CopySelection, _, cx| this.copy_selection(cx)))
+            .on_action(cx.listener(|this, _: &SelectDocumentText, _, cx| {
+                if let Some(page) = this.pages.len().checked_sub(1) {
+                    use crate::core::document::text::{TextPosition, TextSelection};
+                    this.document_selection = Some(TextSelection {
+                        anchor: TextPosition { page: 0, offset: 0 },
+                        head: TextPosition {
+                            page,
+                            offset: usize::MAX,
+                        },
+                    });
+                    this.selecting_text = false;
+                    cx.notify();
+                }
+            }))
             .on_action(cx.listener(|this, _: &CellUp, _, cx| this.move_cell(-1, 0, false, cx)))
             .on_action(cx.listener(|this, _: &CellDown, _, cx| this.move_cell(1, 0, false, cx)))
             .on_action(cx.listener(|this, _: &CellLeft, _, cx| this.move_cell(0, -1, false, cx)))
@@ -949,6 +978,7 @@ pub fn run(initial_path: Option<PathBuf>) {
             ]);
             cx.bind_keys([
                 KeyBinding::new("ctrl-c", CopySelection, Some("DuxViewer")),
+                KeyBinding::new("ctrl-a", SelectDocumentText, Some("DuxViewer")),
                 KeyBinding::new("up", CellUp, Some("DuxViewer")),
                 KeyBinding::new("down", CellDown, Some("DuxViewer")),
                 KeyBinding::new("left", CellLeft, Some("DuxViewer")),

@@ -1,3 +1,4 @@
+use crate::core::document::text::PageText;
 use crate::core::document::{PagePixels, PageSize, SearchRect};
 use anyhow::{Context, Result, anyhow, ensure};
 use pdfium_render::prelude::*;
@@ -9,6 +10,7 @@ use std::{
 enum Request {
     Render(usize, u32, mpsc::Sender<Result<PagePixels>>),
     Text(usize, mpsc::Sender<Result<String>>),
+    SelectionText(usize, mpsc::Sender<Result<PageText>>),
     Search(usize, String, mpsc::Sender<Result<Vec<SearchRect>>>),
 }
 pub struct PdfDocument {
@@ -104,6 +106,30 @@ impl PdfDocument {
                                     Ok(doc.pages().get(i32::try_from(index)?)?.text()?.all())
                                 })());
                             }
+                            Request::SelectionText(index, reply) => {
+                                let _ = reply.send((|| {
+                                    let page = doc.pages().get(i32::try_from(index)?)?;
+                                    let text = page.text()?;
+                                    let mut result = PageText::default();
+                                    for character in text.chars().iter() {
+                                        let Some(value) = character.unicode_char() else {
+                                            continue;
+                                        };
+                                        let bounds = character
+                                            .loose_bounds()
+                                            .or_else(|_| character.tight_bounds())
+                                            .ok()
+                                            .map(|bounds| SearchRect {
+                                                x: bounds.left().value,
+                                                y: page.height().value - bounds.top().value,
+                                                width: bounds.width().value,
+                                                height: bounds.height().value,
+                                            });
+                                        result.push(&value.to_string(), bounds);
+                                    }
+                                    Ok(result)
+                                })());
+                            }
                             Request::Search(index, query, reply) => {
                                 let _ = reply.send((|| {
                                     let page = doc.pages().get(i32::try_from(index)?)?;
@@ -160,11 +186,37 @@ impl PdfDocument {
             .send(Request::Search(index, query.into(), reply))?;
         result.recv().context("PDF search worker stopped")?
     }
+    pub fn selection_text(&self, index: usize) -> Result<PageText> {
+        let (reply, result) = mpsc::channel();
+        self.requests.send(Request::SelectionText(index, reply))?;
+        result.recv().context("PDF text worker stopped")?
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    #[ignore = "requires bundled PDFium"]
+    fn selection_text_matches_visible_characters_and_page_coordinates() {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/sample.pdf");
+        let document = PdfDocument::open(&path).unwrap();
+        let text = document.selection_text(0).unwrap();
+        assert!(text.text.contains("DuxViewer duck fixture"));
+        assert!(!text.spans.is_empty());
+        for span in &text.spans {
+            assert!(text.text.get(span.range.clone()).is_some());
+            assert!(span.bounds.x >= 0. && span.bounds.y >= 0.);
+            assert!(span.bounds.x + span.bounds.width <= document.pages[0].width);
+            assert!(span.bounds.y + span.bounds.height <= document.pages[0].height);
+        }
+        let first = &text.spans[0];
+        assert_eq!(
+            text.hit_test(first.bounds.x, first.bounds.y + first.bounds.height / 2.),
+            Some(first.range.start)
+        );
+        assert!(document.selection_text(usize::MAX).is_err());
+    }
     #[test]
     #[ignore = "requires bundled PDFium"]
     fn finds_visible_search_rectangles() {

@@ -4,6 +4,8 @@
 
 DuxViewer is a local, read-only desktop viewer for PDF, Word, Excel, and CSV files. It runs offline on Linux and Windows x86_64.
 
+In PDF and Word documents, drag over text to select it, Shift-click to extend the selection, and press Ctrl+C to copy. Ctrl+A selects all document text; Escape clears the selection. Text selection requires an extractable text layer; scanned PDFs need OCR first.
+
 [**DuxViewer website**](https://bouajilaprog.github.io/duxviewer/) · [Downloads and demo](https://bouajilaprog.github.io/duxviewer/#download) · [Contribute and read the docs](https://bouajilaprog.github.io/duxviewer/contribute.html)
 
 ## Download & Install

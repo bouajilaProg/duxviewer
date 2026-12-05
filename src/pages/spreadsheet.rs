@@ -409,6 +409,10 @@ impl Viewer {
         cx.notify();
     }
     pub fn copy_selection(&mut self, cx: &mut Context<Self>) {
+        if !self.pages.is_empty() {
+            self.copy_document_selection(cx);
+            return;
+        }
         let Some((a, b)) = self.selection else {
             return;
         };

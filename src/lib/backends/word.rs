@@ -1,4 +1,5 @@
 use crate::core::document::{PagePixels, PageSize};
+use crate::core::document::{SearchRect, text::PageText};
 use anyhow::{Context, Result, ensure};
 use std::path::Path;
 
@@ -49,6 +50,9 @@ impl WordDocument {
         })
     }
     pub fn text(&self, index: usize) -> Result<String> {
+        Ok(self.selection_text(index)?.text)
+    }
+    pub fn selection_text(&self, index: usize) -> Result<PageText> {
         let layout = self.document.layout();
         let page = layout
             .pages
@@ -56,7 +60,7 @@ impl WordDocument {
             .context("Page index is out of range")?;
         // Model blocks belong to the page where they start. Read the actual
         // laid-out runs so paragraphs continued on another page remain searchable.
-        let mut text = String::new();
+        let mut text = PageText::default();
         let mut previous: Option<(f32, f32, f32)> = None;
         for item in &page.items {
             if let docboss_layout::Item::Glyphs(run) = item {
@@ -73,11 +77,11 @@ impl WordDocument {
                 );
                 if let Some((baseline, previous_left, previous_right)) = previous {
                     if (baseline - run.baseline).abs() > 0.5 {
-                        text.push('\n');
+                        text.push("\n", None);
                     } else if (left - previous_right).max(previous_left - right) > run.size * 0.1
-                        && !text.ends_with(char::is_whitespace)
+                        && !text.text.ends_with(char::is_whitespace)
                     {
-                        text.push(' ');
+                        text.push(" ", None);
                     }
                 }
                 // The engine can merge words into one run while dropping their
@@ -95,16 +99,34 @@ impl WordDocument {
                             let gap = (glyph.x - previous_end).max(previous_x - glyph.x - advance);
                             if gap > run.size * 0.15
                                 && !character.is_whitespace()
-                                && !text.ends_with(char::is_whitespace)
+                                && !text.text.ends_with(char::is_whitespace)
                             {
-                                text.push(' ');
+                                text.push(" ", None);
                             }
                         }
-                        text.push(character);
+                        text.push(
+                            &character.to_string(),
+                            Some(SearchRect {
+                                x: glyph.x,
+                                y: run.baseline + glyph.y - run.size,
+                                width: advance.max(run.size * 0.1),
+                                height: run.size * 1.2,
+                            }),
+                        );
                         previous_glyph = Some((glyph.x, glyph.x + advance));
                     }
                 } else {
-                    text.push_str(&run.text);
+                    // The layout API has no cluster map. Keep complex runs
+                    // intact rather than assigning characters to wrong glyphs.
+                    text.push(
+                        &run.text,
+                        Some(SearchRect {
+                            x: left,
+                            y: run.baseline - run.size,
+                            width: right - left,
+                            height: run.size * 1.2,
+                        }),
+                    );
                 }
                 previous = Some((run.baseline, left, right));
             }
@@ -116,6 +138,30 @@ impl WordDocument {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn selection_geometry_tracks_text_and_page_breaks() {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/sample.docx");
+        let document = WordDocument::open(&path).unwrap();
+        for page in 0..document.pages.len() {
+            let text = document.selection_text(page).unwrap();
+            assert_eq!(text.text, document.text(page).unwrap());
+            assert!(!text.spans.is_empty());
+            for span in &text.spans {
+                assert!(text.text.get(span.range.clone()).is_some());
+                assert!(span.bounds.x.is_finite() && span.bounds.y.is_finite());
+                assert!(span.bounds.width > 0. && span.bounds.height > 0.);
+            }
+        }
+        assert!(document.selection_text(0).unwrap().text.contains("مرحبا"));
+        assert!(
+            document
+                .selection_text(1)
+                .unwrap()
+                .text
+                .contains("Second page duck")
+        );
+        assert!(document.selection_text(usize::MAX).is_err());
+    }
     #[test]
     fn text_follows_the_rendered_page_after_a_break() {
         let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/sample.docx");

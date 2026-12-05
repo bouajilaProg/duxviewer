@@ -1,6 +1,7 @@
 use anyhow::{Context, Result, bail, ensure};
 use std::{io::Read, path::Path};
 pub mod opened;
+pub mod text;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Format {

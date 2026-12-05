@@ -91,6 +91,13 @@ impl OpenedDocument {
             _ => bail!("Use grid search for spreadsheets"),
         }
     }
+    pub fn selection_text(&self, index: usize) -> Result<super::text::PageText> {
+        match &self.engine {
+            Engine::Pdf(d) => d.selection_text(index),
+            Engine::Word(d) => d.selection_text(index),
+            _ => bail!("This document has no page text"),
+        }
+    }
     pub fn search_rects(&self, index: usize, query: &str) -> Result<Vec<super::SearchRect>> {
         match &self.engine {
             Engine::Pdf(document) => document.search_rects(index, query),
