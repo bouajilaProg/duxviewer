@@ -1,0 +1,29 @@
+{
+  "name": "Light",
+  "mode": "light",
+  "colors": {
+    "background": "#ffffff",
+    "foreground": "#24231f",
+    "muted.background": "#fafafa",
+    "muted.foreground": "#666666",
+    "tiles.background": "#f3f4f5",
+    "border": "#e8e8e8",
+    "accent.background": "#fff3d0",
+    "primary.background": "#f4c542",
+    "primary.foreground": "#24231f",
+    "primary.hover.background": "#e5b42e",
+    "primary.active.background": "#d9a51e",
+    "ring": "#55491f",
+    "warning.background": "#ffe58a",
+    "accent.foreground": "#24231f",
+    "input.border": "#e8e8e8",
+    "popover.background": "#ffffff",
+    "popover.foreground": "#24231f",
+    "secondary.background": "#fafafa",
+    "secondary.foreground": "#24231f",
+    "secondary.hover.background": "#fff3d0",
+    "secondary.active.background": "#fff3d0",
+    "selection.background": "#f4c54255",
+    "warning.foreground": "#24231f"
+  }
+}

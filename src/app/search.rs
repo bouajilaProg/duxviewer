@@ -1,6 +1,7 @@
 use super::Viewer;
 use crate::core::document::{Cell, SearchRect};
 use gpui::{prelude::*, *};
+use gpui_component::ActiveTheme;
 use gpui_component::{
     Disableable,
     button::{Button, ButtonVariants},
@@ -134,9 +135,9 @@ impl Viewer {
             .px(px(16.))
             .py(px(8.))
             .flex_none()
-            .bg(rgb(0xfafafa))
+            .bg(cx.theme().muted)
             .border_b_1()
-            .border_color(rgb(0xe8e8e8))
+            .border_color(cx.theme().border)
             .child("Find text")
             .child(
                 div()
@@ -200,8 +201,8 @@ impl Viewer {
                         (
                             range,
                             HighlightStyle {
-                                background_color: Some(rgb(0xffe58a).into()),
-                                color: Some(rgb(0x24231f).into()),
+                                background_color: Some(cx.theme().warning),
+                                color: Some(cx.theme().warning_foreground),
                                 ..Default::default()
                             },
                         )

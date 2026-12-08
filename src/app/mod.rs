@@ -5,16 +5,18 @@ use crate::core::services::{history::History, paths::AppPaths};
 use gpui::{prelude::*, *};
 use gpui_component::input::{Input, InputState};
 use gpui_component::menu::{DropdownMenu, PopupMenuItem};
+use gpui_component::{ActiveTheme, Root};
 use gpui_component::{
     Disableable, Sizable,
     button::{Button, ButtonVariants},
 };
-use gpui_component::{Root, Theme, ThemeMode};
 use std::sync::{Arc, Mutex};
 pub mod branding;
 mod search;
+mod theme;
 use search::SearchUi;
 use std::{borrow::Cow, path::PathBuf};
+use theme::{BUNDLED_THEMES, BundledTheme};
 
 struct Assets;
 actions!(
@@ -241,9 +243,9 @@ impl Viewer {
             .gap(px(6.))
             .px(px(16.))
             .py(px(8.))
-            .bg(rgb(0xfafafa))
+            .bg(cx.theme().muted)
             .border_b_1()
-            .border_color(rgb(0xe8e8e8))
+            .border_color(cx.theme().border)
             .child(
                 Button::new("previous-page")
                     .ghost()
@@ -506,8 +508,8 @@ impl Render for Viewer {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         div()
             .size_full()
-            .bg(rgb(0xffffff))
-            .text_color(rgb(0x24231f))
+            .bg(cx.theme().background)
+            .text_color(cx.theme().foreground)
             .id("viewer")
             .key_context("DuxViewer")
             .track_focus(&self.focus)
@@ -648,7 +650,7 @@ impl Render for Viewer {
                                     .size_full()
                                     .overflow_y_scroll()
                                     .p_8()
-                                    .bg(rgb(0xffffff))
+                                    .bg(cx.theme().background)
                                     .child(
                                         gpui_component::text::TextView::html(
                                             "extracted-text",
@@ -678,7 +680,7 @@ impl Render for Viewer {
                             .flex_none()
                             .text_size(px(12.))
                             .border_t_1()
-                            .border_color(rgb(0xe8e8e8))
+                            .border_color(cx.theme().border)
                             .child(
                                 div()
                                     .id("status-message")
@@ -790,6 +792,7 @@ impl Viewer {
             .collect();
         let file_focus = self.focus.clone();
         let view_focus = self.focus.clone();
+        let theme_viewer = cx.entity().downgrade();
         let help_focus = self.focus.clone();
         let has_file = self.current.is_some();
         let has_document = self.document.is_some();
@@ -802,9 +805,9 @@ impl Viewer {
             .gap(px(4.))
             .px(px(12.))
             .py(px(8.))
-            .bg(rgb(0xfafafa))
+            .bg(cx.theme().muted)
             .border_b_1()
-            .border_color(rgb(0xe8e8e8))
+            .border_color(cx.theme().border)
             .child(branding::duck(24.))
             .child(
                 Button::new("file-menu")
@@ -850,7 +853,8 @@ impl Viewer {
                     .ghost()
                     .small()
                     .label("View ▾")
-                    .dropdown_menu(move |menu, _, _| {
+                    .dropdown_menu(move |menu, window, cx| {
+                        let viewer = theme_viewer.clone();
                         menu.action_context(view_focus.clone())
                             .menu_with_disabled("Find text…", Box::new(Find), !has_document)
                             .separator()
@@ -858,6 +862,32 @@ impl Viewer {
                             .menu_with_disabled("Zoom out", Box::new(ZoomOut), !has_pages)
                             .menu_with_disabled("Fit width", Box::new(FitWidth), !has_pages)
                             .menu_with_disabled("Fit page", Box::new(FitPage), !has_pages)
+                            .separator()
+                            .submenu("Theme ›", window, cx, move |mut menu, _, cx| {
+                                for choice in BUNDLED_THEMES {
+                                    let config = choice.config();
+                                    let current = cx.theme().theme_name() == &config.name;
+                                    let label = if current {
+                                        format!("{} (current)", config.name).into()
+                                    } else {
+                                        config.name.clone()
+                                    };
+                                    let viewer = viewer.clone();
+                                    menu = menu.item(PopupMenuItem::new(label).on_click(
+                                        move |_, window, cx| {
+                                            let _ = viewer.update(cx, |this, cx| {
+                                                BundledTheme::apply(&config, Some(window), cx);
+                                                if let Err(error) = choice.save(&this.paths.config) {
+                                                    tracing::warn!(%error, "Cannot save theme preference");
+                                                    this.status = "Theme changed for this session. The preference could not be saved.".into();
+                                                }
+                                                cx.notify();
+                                            });
+                                        },
+                                    ));
+                                }
+                                menu
+                            })
                     }),
             )
             .child(
@@ -886,9 +916,9 @@ impl Viewer {
             .gap(px(6.))
             .px(px(16.))
             .py(px(10.))
-            .bg(rgb(0xffffff))
+            .bg(cx.theme().background)
             .border_b_1()
-            .border_color(rgb(0xe8e8e8))
+            .border_color(cx.theme().border)
             .child(
                 Button::new("open")
                     .ghost()
@@ -988,13 +1018,8 @@ pub fn run(initial_path: Option<PathBuf>) {
                 KeyBinding::new("shift-left", ExtendLeft, Some("DuxViewer")),
                 KeyBinding::new("shift-right", ExtendRight, Some("DuxViewer")),
             ]);
-            Theme::change(ThemeMode::Light, None, cx);
-            let theme = Theme::global_mut(cx);
-            theme.colors.primary = rgb(0xf4c542).into();
-            theme.colors.primary_foreground = rgb(0x24231f).into();
-            theme.colors.primary_hover = rgb(0xe5b42e).into();
-            theme.colors.primary_active = rgb(0xd9a51e).into();
-            theme.colors.ring = rgb(0x55491f).into();
+            let appearance = BundledTheme::load(&paths.config).config();
+            BundledTheme::apply(&appearance, None, cx);
             cx.on_window_closed(|cx| {
                 if cx.windows().is_empty() {
                     cx.quit();

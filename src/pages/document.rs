@@ -1,7 +1,7 @@
 use crate::app::Viewer;
 use crate::core::document::text::{PageText, TextPosition, TextSelection};
 use gpui::{prelude::*, *};
-use gpui_component::button::Button;
+use gpui_component::{ActiveTheme, button::Button};
 use std::sync::Arc;
 
 impl Viewer {
@@ -69,7 +69,7 @@ impl Viewer {
         div()
             .id("horizontal-pages")
             .size_full()
-            .bg(rgb(0xf3f4f5))
+            .bg(cx.theme().tiles)
             .overflow_x_scroll()
             .child(pages)
             .child(zoom_input)
@@ -93,10 +93,10 @@ impl Viewer {
         let mut page = div()
             .w(px(width))
             .h(px(height))
-            .bg(rgb(0xffffff))
+            .bg(cx.theme().background)
             .flex_none();
         if let Some(image) = image {
-            page = page.child(img(image).size_full());
+            page = page.bg(white()).child(img(image).size_full());
         } else if let Some(error) = self.render_errors.get(&key) {
             page = page.child(
                 div()
@@ -127,7 +127,7 @@ impl Viewer {
                             .top(px(rect.y * scale))
                             .w(px(rect.width * scale))
                             .h(px(rect.height * scale))
-                            .bg(rgba(0xf4c54277)),
+                            .bg(cx.theme().primary.opacity(0.47)),
                     );
                 }
             }
@@ -229,7 +229,7 @@ impl Viewer {
                         .top(px(rect.y * scale))
                         .w(px(rect.width * scale))
                         .h(px(rect.height * scale))
-                        .bg(rgba(0xffd43b66)),
+                        .bg(cx.theme().warning.opacity(0.4)),
                 );
             }
         }

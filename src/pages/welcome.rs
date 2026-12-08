@@ -1,5 +1,6 @@
 use crate::app::Viewer;
 use gpui::{prelude::*, *};
+use gpui_component::ActiveTheme;
 use gpui_component::button::{Button, ButtonCustomVariant, ButtonVariants};
 use std::path::Path;
 
@@ -64,8 +65,8 @@ impl Viewer {
                 div()
                     .p_4()
                     .rounded_lg()
-                    .bg(rgb(0xf8f8f8))
-                    .text_color(rgb(0x666666))
+                    .bg(cx.theme().muted)
+                    .text_color(cx.theme().muted_foreground)
                     .child("No recent files yet. Open a document to get started."),
             );
         }
@@ -101,9 +102,9 @@ impl Viewer {
                     .items_center()
                     .gap(px(12.))
                     .border_1()
-                    .border_color(rgb(0xeaeaea))
+                    .border_color(cx.theme().border)
                     .rounded_lg()
-                    .hover(|row| row.bg(rgb(0xfffbef)).border_color(rgb(0xe8d59e)))
+                    .hover(|row| row.bg(cx.theme().accent).border_color(cx.theme().ring))
                     .p(px(8.))
                     .child(file_badge(&path))
                     .child(
@@ -131,7 +132,7 @@ impl Viewer {
                                 div()
                                     .truncate()
                                     .text_size(px(12.))
-                                    .text_color(rgb(0x666666))
+                                    .text_color(cx.theme().muted_foreground)
                                     .child(detail),
                             ),
                     )
@@ -176,15 +177,19 @@ impl Viewer {
                             .h(px(78.))
                             .rounded_lg()
                             .border_1()
-                            .border_color(rgb(0xf1e0ab))
-                            .bg(rgb(0xfffbef))
+                            .border_color(cx.theme().border)
+                            .bg(cx.theme().accent)
                             .flex()
                             .flex_col()
                             .justify_center()
                             .px_4()
                             .gap_2()
                             .children([32., 32., 22.].into_iter().map(|width| {
-                                div().w(px(width)).h(px(3.)).rounded_sm().bg(rgb(0xf4c542))
+                                div()
+                                    .w(px(width))
+                                    .h(px(3.))
+                                    .rounded_sm()
+                                    .bg(cx.theme().primary)
                             })),
                     )
                     .child(
@@ -195,7 +200,7 @@ impl Viewer {
                     )
                     .child(
                         div()
-                            .text_color(rgb(0x666666))
+                            .text_color(cx.theme().muted_foreground)
                             .child("A minimal document viewer."),
                     )
                     .child(
