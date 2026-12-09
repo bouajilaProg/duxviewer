@@ -31,8 +31,7 @@ fn file_badge(path: &Path) -> impl IntoElement {
 }
 
 impl Viewer {
-    pub fn welcome(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
-        let content_width = (f32::from(window.viewport_size().width) - 48.).clamp(200., 560.);
+    fn recent_files(&self, content_width: f32, cx: &mut Context<Self>) -> Div {
         let mut recent_files = div()
             .w(px(content_width))
             .min_w_0()
@@ -46,30 +45,19 @@ impl Viewer {
                     .justify_between()
                     .mb_1()
                     .child(div().font_weight(FontWeight::SEMIBOLD).child("Recent"))
-                    .when(!self.history.entries.is_empty(), |row| {
-                        row.child(
-                            Button::new("clear-history")
-                                .ghost()
-                                .label("Clear history")
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    if let Err(error) = this.history.clear() {
-                                        this.status = format!("{error:#}");
-                                    }
-                                    cx.notify();
-                                })),
-                        )
-                    }),
+                    .child(
+                        Button::new("clear-history")
+                            .ghost()
+                            .label("Clear history")
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                if let Err(error) = this.history.clear() {
+                                    this.status = format!("{error:#}");
+                                }
+                                this.recent_files_visible = false;
+                                cx.notify();
+                            })),
+                    ),
             );
-        if self.history.entries.is_empty() {
-            recent_files = recent_files.child(
-                div()
-                    .p_4()
-                    .rounded_lg()
-                    .bg(cx.theme().muted)
-                    .text_color(cx.theme().muted_foreground)
-                    .child("No recent files yet. Open a document to get started."),
-            );
-        }
         for (index, recent) in self
             .history
             .entries
@@ -151,6 +139,11 @@ impl Viewer {
                     ),
             );
         }
+        recent_files
+    }
+
+    pub fn welcome(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
+        let content_width = (f32::from(window.viewport_size().width) - 48.).clamp(200., 560.);
         div()
             .id("welcome")
             .size_full()
@@ -210,7 +203,29 @@ impl Viewer {
                             .label("Open document")
                             .on_click(cx.listener(|this, _, _, cx| this.open_dialog(cx))),
                     )
-                    .child(div().mt_6().w_full().child(recent_files)),
+                    .when(!self.history.entries.is_empty(), |view| {
+                        view.child(
+                            Button::new("toggle-recent-files")
+                                .ghost()
+                                .label(if self.recent_files_visible {
+                                    "Hide recent files"
+                                } else {
+                                    "Show recent files"
+                                })
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.recent_files_visible = !this.recent_files_visible;
+                                    cx.notify();
+                                })),
+                        )
+                        .when(self.recent_files_visible, |view| {
+                            view.child(
+                                div()
+                                    .mt_3()
+                                    .w_full()
+                                    .child(self.recent_files(content_width, cx)),
+                            )
+                        })
+                    }),
             )
             .into_any_element()
     }

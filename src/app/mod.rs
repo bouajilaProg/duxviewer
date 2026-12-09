@@ -111,12 +111,14 @@ pub struct Viewer {
     pub text_errors: std::collections::HashMap<usize, String>,
     pub search: SearchUi,
     pub search_visible: bool,
+    pub recent_files_visible: bool,
     pub sheet_options_visible: bool,
 }
 impl Viewer {
     fn new(paths: AppPaths, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let viewer = Self {
             search_visible: false,
+            recent_files_visible: false,
             sheet_options_visible: false,
             history: History::load(&paths.state),
             paths,
@@ -360,6 +362,7 @@ impl Viewer {
         }));
     }
     pub(crate) fn home(&mut self, cx: &mut Context<Self>) {
+        self.recent_files_visible = false;
         self.clear_document_selection();
         self.save_position();
         self.search.cancel();
@@ -404,6 +407,7 @@ impl Viewer {
         self.load_path(path, None, cx);
     }
     pub fn load_path(&mut self, path: PathBuf, delimiter: Option<u8>, cx: &mut Context<Self>) {
+        self.recent_files_visible = false;
         self.clear_document_selection();
         self.save_position();
         self.search.cancel();
@@ -817,7 +821,7 @@ impl Viewer {
                     .dropdown_menu(move |menu, _, _| {
                         menu.action_context(file_focus.clone())
                             .menu("Open document…", Box::new(Open))
-                            .menu("Home and recent files", Box::new(Home))
+                            .menu("Home", Box::new(Home))
                             .menu_with_disabled("Copy file path", Box::new(CopyFilePath), !has_file)
                             .separator()
                             .menu("Quit", Box::new(Quit))
