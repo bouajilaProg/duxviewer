@@ -6,6 +6,8 @@ DuxViewer is a local, read-only desktop viewer for PDF, Word, Excel, and CSV fil
 
 In PDF and Word documents, drag over text to select it, Shift-click to extend the selection, and press Ctrl+C to copy. Ctrl+A selects all document text; Escape clears the selection. Text selection requires an extractable text layer; scanned PDFs need OCR first.
 
+Choose **View → Theme** to switch between Light, Dark, Catppuccin Mocha, and Tokyo Night. DuxViewer remembers your choice across restarts.
+
 [**DuxViewer website**](https://bouajilaprog.github.io/duxviewer/) · [Downloads and demo](https://bouajilaprog.github.io/duxviewer/#download) · [Contribute and read the docs](https://bouajilaprog.github.io/duxviewer/contribute.html)
 
 ## Download & Install
@@ -50,6 +52,7 @@ Both archives include PDFium, license notices, and a sibling SHA-256 checksum. P
 | [src/app/](src/app/) | GPUI lifecycle, actions, search state, and branding |
 | [src/pages/](src/pages/) | Welcome screen, document view, and spreadsheet view |
 | [src/lib/](src/lib/) | Document models, backend adapters, cache, and local services |
+| [themes/](themes/) | Theme palettes bundled into the executable at build time |
 | [scripts/](scripts/) | Installers, PDFium bundling, packaging, and utilities |
 | [website/](website/) | Static product site and contributor docs landing page |
 

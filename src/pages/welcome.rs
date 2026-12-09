@@ -1,5 +1,6 @@
 use crate::app::Viewer;
 use gpui::{prelude::*, *};
+use gpui_component::ActiveTheme;
 use gpui_component::button::{Button, ButtonCustomVariant, ButtonVariants};
 use std::path::Path;
 
@@ -30,8 +31,7 @@ fn file_badge(path: &Path) -> impl IntoElement {
 }
 
 impl Viewer {
-    pub fn welcome(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
-        let content_width = (f32::from(window.viewport_size().width) - 48.).clamp(200., 560.);
+    fn recent_files(&self, content_width: f32, cx: &mut Context<Self>) -> Div {
         let mut recent_files = div()
             .w(px(content_width))
             .min_w_0()
@@ -45,30 +45,19 @@ impl Viewer {
                     .justify_between()
                     .mb_1()
                     .child(div().font_weight(FontWeight::SEMIBOLD).child("Recent"))
-                    .when(!self.history.entries.is_empty(), |row| {
-                        row.child(
-                            Button::new("clear-history")
-                                .ghost()
-                                .label("Clear history")
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    if let Err(error) = this.history.clear() {
-                                        this.status = format!("{error:#}");
-                                    }
-                                    cx.notify();
-                                })),
-                        )
-                    }),
+                    .child(
+                        Button::new("clear-history")
+                            .ghost()
+                            .label("Clear history")
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                if let Err(error) = this.history.clear() {
+                                    this.status = format!("{error:#}");
+                                }
+                                this.recent_files_visible = false;
+                                cx.notify();
+                            })),
+                    ),
             );
-        if self.history.entries.is_empty() {
-            recent_files = recent_files.child(
-                div()
-                    .p_4()
-                    .rounded_lg()
-                    .bg(rgb(0xf8f8f8))
-                    .text_color(rgb(0x666666))
-                    .child("No recent files yet. Open a document to get started."),
-            );
-        }
         for (index, recent) in self
             .history
             .entries
@@ -101,9 +90,9 @@ impl Viewer {
                     .items_center()
                     .gap(px(12.))
                     .border_1()
-                    .border_color(rgb(0xeaeaea))
+                    .border_color(cx.theme().border)
                     .rounded_lg()
-                    .hover(|row| row.bg(rgb(0xfffbef)).border_color(rgb(0xe8d59e)))
+                    .hover(|row| row.bg(cx.theme().accent).border_color(cx.theme().ring))
                     .p(px(8.))
                     .child(file_badge(&path))
                     .child(
@@ -131,7 +120,7 @@ impl Viewer {
                                 div()
                                     .truncate()
                                     .text_size(px(12.))
-                                    .text_color(rgb(0x666666))
+                                    .text_color(cx.theme().muted_foreground)
                                     .child(detail),
                             ),
                     )
@@ -150,6 +139,11 @@ impl Viewer {
                     ),
             );
         }
+        recent_files
+    }
+
+    pub fn welcome(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
+        let content_width = (f32::from(window.viewport_size().width) - 48.).clamp(200., 560.);
         div()
             .id("welcome")
             .size_full()
@@ -176,15 +170,19 @@ impl Viewer {
                             .h(px(78.))
                             .rounded_lg()
                             .border_1()
-                            .border_color(rgb(0xf1e0ab))
-                            .bg(rgb(0xfffbef))
+                            .border_color(cx.theme().border)
+                            .bg(cx.theme().accent)
                             .flex()
                             .flex_col()
                             .justify_center()
                             .px_4()
                             .gap_2()
                             .children([32., 32., 22.].into_iter().map(|width| {
-                                div().w(px(width)).h(px(3.)).rounded_sm().bg(rgb(0xf4c542))
+                                div()
+                                    .w(px(width))
+                                    .h(px(3.))
+                                    .rounded_sm()
+                                    .bg(cx.theme().primary)
                             })),
                     )
                     .child(
@@ -195,7 +193,7 @@ impl Viewer {
                     )
                     .child(
                         div()
-                            .text_color(rgb(0x666666))
+                            .text_color(cx.theme().muted_foreground)
                             .child("A minimal document viewer."),
                     )
                     .child(
@@ -205,7 +203,29 @@ impl Viewer {
                             .label("Open document")
                             .on_click(cx.listener(|this, _, _, cx| this.open_dialog(cx))),
                     )
-                    .child(div().mt_6().w_full().child(recent_files)),
+                    .when(!self.history.entries.is_empty(), |view| {
+                        view.child(
+                            Button::new("toggle-recent-files")
+                                .ghost()
+                                .label(if self.recent_files_visible {
+                                    "Hide recent files"
+                                } else {
+                                    "Show recent files"
+                                })
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.recent_files_visible = !this.recent_files_visible;
+                                    cx.notify();
+                                })),
+                        )
+                        .when(self.recent_files_visible, |view| {
+                            view.child(
+                                div()
+                                    .mt_3()
+                                    .w_full()
+                                    .child(self.recent_files(content_width, cx)),
+                            )
+                        })
+                    }),
             )
             .into_any_element()
     }

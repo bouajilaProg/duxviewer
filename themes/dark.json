@@ -1,0 +1,29 @@
+{
+  "name": "Dark",
+  "mode": "dark",
+  "colors": {
+    "background": "#202124",
+    "foreground": "#f1f0ec",
+    "muted.background": "#292a2e",
+    "muted.foreground": "#b9b7b0",
+    "tiles.background": "#17181b",
+    "border": "#43454a",
+    "accent.background": "#3e3828",
+    "primary.background": "#f4c542",
+    "primary.foreground": "#24231f",
+    "primary.hover.background": "#ffda6c",
+    "primary.active.background": "#e5b42e",
+    "ring": "#f4c542",
+    "warning.background": "#ffe58a",
+    "accent.foreground": "#f1f0ec",
+    "input.border": "#43454a",
+    "popover.background": "#202124",
+    "popover.foreground": "#f1f0ec",
+    "secondary.background": "#292a2e",
+    "secondary.foreground": "#f1f0ec",
+    "secondary.hover.background": "#3e3828",
+    "secondary.active.background": "#3e3828",
+    "selection.background": "#f4c54255",
+    "warning.foreground": "#24231f"
+  }
+}

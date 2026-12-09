@@ -4,7 +4,7 @@ use crate::{
 };
 use gpui::{prelude::*, *};
 use gpui_component::{
-    Disableable, Sizable,
+    ActiveTheme, Disableable, Sizable,
     button::{Button, ButtonVariants},
     input::Input,
 };
@@ -33,7 +33,7 @@ impl Viewer {
             .px(px(16.))
             .py(px(8.))
             .border_b_1()
-            .border_color(rgb(0xe8e8e8))
+            .border_color(cx.theme().border)
             .child(div().w(px(72.)).child(Input::new(&self.cell_input).small()))
             .child(
                 Button::new("jump-cell")
@@ -71,7 +71,7 @@ impl Viewer {
             .child(
                 div()
                     .text_size(px(12.))
-                    .text_color(rgb(0x666666))
+                    .text_color(cx.theme().muted_foreground)
                     .child(format!("{} rows · {} columns", sheet.rows, sheet.columns)),
             )
             .when(
@@ -110,7 +110,7 @@ impl Viewer {
             .items_center()
             .gap(px(12.))
             .border_b_1()
-            .border_color(rgb(0xe8e8e8))
+            .border_color(cx.theme().border)
             .text_size(px(12.))
             .child(
                 Button::new("copy-cells")
@@ -140,12 +140,12 @@ impl Viewer {
             .flex()
             .h(px(30.))
             .flex_none()
-            .bg(rgb(0xf3f4f5))
-            .child(grid_cell("", 64.))
+            .bg(cx.theme().muted)
+            .child(grid_cell("", 64., cx.theme().border))
             .children(
                 columns
                     .clone()
-                    .map(|column| grid_cell(column_label(column), 160.)),
+                    .map(|column| grid_cell(column_label(column), 160., cx.theme().border)),
             );
         let rows = sheet.rows;
         let tabs = div()
@@ -156,14 +156,14 @@ impl Viewer {
             .px(px(16.))
             .py(px(6.))
             .border_t_1()
-            .border_color(rgb(0xe8e8e8))
-            .bg(rgb(0xfafafa))
+            .border_color(cx.theme().border)
+            .bg(cx.theme().muted)
             .children(self.sheets.iter().enumerate().map(|(index, sheet)| {
                 Button::new(("sheet", index))
                     .ghost()
                     .small()
                     .label(sheet.name.clone())
-                    .when(index == self.active_sheet, |b| b.bg(rgb(0xfff3d0)))
+                    .when(index == self.active_sheet, |b| b.bg(cx.theme().accent))
                     .on_click(cx.listener(move |this, _, _, cx| this.switch_sheet(index, cx)))
             }));
         let delimiters = div()
@@ -194,14 +194,14 @@ impl Viewer {
                     this.request_rows(range.clone(), cx);
                     range.map(|row| {
                         let data = if this.loaded_columns == this.visible_columns { row.checked_sub(this.grid_start).and_then(|offset| this.grid_rows.get(offset)) } else { None };
-                        div().id(("row", row)).flex().h(px(30.)).bg(rgb(if row % 2 == 0 { 0xffffff } else { 0xfafafa }))
-                            .child(grid_cell((row + 1).to_string(), 64.))
+                        div().id(("row", row)).flex().h(px(30.)).bg(if row % 2 == 0 { cx.theme().background } else { cx.theme().muted })
+                            .child(grid_cell((row + 1).to_string(), 64., cx.theme().border))
                             .children(this.visible_columns.clone().enumerate().map(|(offset, column)| {
                                 let cell = Cell { row, column }; let value = data.and_then(|r| r.get(offset)).cloned().unwrap_or_default();
-                                grid_cell(value.clone(), 160.).id(SharedString::from(format!("cell-{row}-{column}"))).cursor_pointer()
-                                    .when(this.search.hits.iter().any(|hit| hit.cell == Some(cell)), |d| d.bg(rgb(0xfff1b8)))
-                                    .when(this.is_selected(cell), |d| d.bg(rgb(0xf4c542)))
-                                    .hover(|d| d.border_color(rgb(0x66551f)))
+                                grid_cell(value.clone(), 160., cx.theme().border).id(SharedString::from(format!("cell-{row}-{column}"))).cursor_pointer()
+                                    .when(this.search.hits.iter().any(|hit| hit.cell == Some(cell)), |d| d.bg(cx.theme().warning).text_color(cx.theme().warning_foreground))
+                                    .when(this.is_selected(cell), |d| d.bg(cx.theme().primary).text_color(cx.theme().primary_foreground))
+                                    .hover(|d| d.border_color(cx.theme().ring))
                                     .on_mouse_down(MouseButton::Left, cx.listener(move |this, event: &MouseDownEvent, window, cx| {
                                         this.select_cell(cell, event.modifiers.shift); this.selected_text = value.clone(); this.focus.focus(window); cx.notify();
                                     }))
@@ -460,7 +460,7 @@ impl Viewer {
     }
 }
 
-pub fn grid_cell(text: impl Into<SharedString>, width: f32) -> Div {
+fn grid_cell(text: impl Into<SharedString>, width: f32, border: Hsla) -> Div {
     let text = text.into();
     let preview: String = text.chars().take(256).collect();
     div()
@@ -471,7 +471,7 @@ pub fn grid_cell(text: impl Into<SharedString>, width: f32) -> Div {
         .py_1()
         .border_b_1()
         .border_r_1()
-        .border_color(rgb(0xe5e7eb))
+        .border_color(border)
         .truncate()
         .child(preview)
 }

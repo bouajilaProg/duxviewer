@@ -1,6 +1,6 @@
 [package]
 name = "duxviewer"
-version = "0.1.1"
+version = "0.1.2"
 edition = "2024"
 rust-version = "1.90"
 description = "Local read-only document viewer built with GPUI"
@@ -25,12 +25,10 @@ resvg = { version = "=0.45.1", default-features = false }
 pdfium-render = "=0.9.6"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+tempfile = "3"
 tracing = "0.1"
 tracing-appender = "0.2"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
-
-[dev-dependencies]
-tempfile = "3"
 
 # GPUI 0.2.2 uses xattr 0.2 through zed-async-tar. Linux libc removed
 # the deprecated ENOATTR alias; keep the upstream crate with that fix only.
