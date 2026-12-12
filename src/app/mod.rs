@@ -1073,10 +1073,16 @@ pub fn run(initial_path: Option<PathBuf>) {
             cx.bind_keys([
                 KeyBinding::new("pageup", PreviousPage, Some("PaginatedDocument && !Input")),
                 KeyBinding::new("pagedown", NextPage, Some("PaginatedDocument && !Input")),
-                KeyBinding::new("ctrl-+", ZoomIn, Some("DuxViewer")),
-                KeyBinding::new("ctrl-shift-=", ZoomIn, Some("DuxViewer")),
-                KeyBinding::new("ctrl-shift-+", ZoomIn, Some("DuxViewer")),
-                KeyBinding::new("ctrl--", ZoomOut, Some("DuxViewer")),
+            ]);
+            let zoom_context = Some("PaginatedDocument && !Input");
+            cx.bind_keys([
+                KeyBinding::new("ctrl-=", ZoomIn, zoom_context),
+                KeyBinding::new("ctrl-+", ZoomIn, zoom_context),
+                KeyBinding::new("ctrl-shift-=", ZoomIn, zoom_context),
+                KeyBinding::new("ctrl-shift-+", ZoomIn, zoom_context),
+                KeyBinding::new("ctrl-add", ZoomIn, zoom_context),
+                KeyBinding::new("ctrl--", ZoomOut, zoom_context),
+                KeyBinding::new("ctrl-subtract", ZoomOut, zoom_context),
             ]);
             cx.bind_keys([
                 KeyBinding::new("ctrl-c", CopySelection, Some("DuxViewer")),
