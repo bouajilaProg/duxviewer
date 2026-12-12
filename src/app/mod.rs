@@ -976,8 +976,11 @@ impl Viewer {
                     .ghost()
                     .small()
                     .label("Find")
-                    .on_click(cx.listener(|this, _, _, cx| {
+                    .on_click(cx.listener(|this, _, window, cx| {
                         this.search_visible = !this.search_visible;
+                        if !this.search_visible {
+                            this.focus.focus(window);
+                        }
                         cx.notify();
                     })),
             )
@@ -1017,8 +1020,8 @@ pub fn run(initial_path: Option<PathBuf>) {
                 KeyBinding::new("ctrl-h", Home, Some("DuxViewer")),
             ]);
             cx.bind_keys([
-                KeyBinding::new("pageup", PreviousPage, Some("DuxViewer")),
-                KeyBinding::new("pagedown", NextPage, Some("DuxViewer")),
+                KeyBinding::new("pageup", PreviousPage, Some("DuxViewer && !Input")),
+                KeyBinding::new("pagedown", NextPage, Some("DuxViewer && !Input")),
                 KeyBinding::new("ctrl-+", ZoomIn, Some("DuxViewer")),
                 KeyBinding::new("ctrl-shift-=", ZoomIn, Some("DuxViewer")),
                 KeyBinding::new("ctrl-shift-+", ZoomIn, Some("DuxViewer")),
