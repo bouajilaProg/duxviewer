@@ -1,6 +1,10 @@
 use super::Viewer;
 use gpui::{prelude::*, *};
-use gpui_component::{ActiveTheme, WindowExt, dialog::DialogButtonProps, switch::Switch};
+use gpui_component::{
+    ActiveTheme, Sizable, StyledExt, WindowExt,
+    button::{Button, ButtonVariants},
+    switch::Switch,
+};
 use std::{io::Write, path::Path};
 
 const ARROW_PAGE_NAVIGATION_FILE: &str = "arrow-page-navigation";
@@ -35,11 +39,47 @@ impl Viewer {
                     return dialog;
                 };
                 let enabled = viewer.read(cx).arrow_page_navigation;
+                let theme = cx.theme();
                 dialog
-                    .title("Settings")
+                    .width(px(420.))
+                    .p_0()
+                    .overflow_hidden()
+                    .bg(theme.background)
+                    .text_color(theme.foreground)
+                    .text_size(px(14.))
+                    .border_1()
+                    .border_color(theme.border)
+                    .rounded(theme.radius)
+                    .title(
+                        div()
+                            .px(px(16.))
+                            .py(px(8.))
+                            .bg(theme.muted)
+                            .border_b_1()
+                            .border_color(theme.border)
+                            .font_medium()
+                            .child("Settings"),
+                    )
                     .close_button(false)
-                    .button_props(DialogButtonProps::default().ok_text("Done"))
-                    .footer(|done, _, window, cx| vec![done(window, cx)])
+                    .footer(|_, _, _, cx| {
+                        vec![
+                            div()
+                                .w_full()
+                                .flex()
+                                .justify_end()
+                                .px(px(16.))
+                                .py(px(6.))
+                                .border_t_1()
+                                .border_color(cx.theme().border)
+                                .child(
+                                    Button::new("settings-done")
+                                        .ghost()
+                                        .small()
+                                        .label("Done")
+                                        .on_click(|_, window, cx| window.close_dialog(cx)),
+                                ),
+                        ]
+                    })
                     .child(Self::settings_panel(viewer, enabled, cx))
             });
         });
@@ -49,9 +89,12 @@ impl Viewer {
         div()
             .flex()
             .flex_col()
-            .gap(px(12.))
+            .gap(px(6.))
+            .px(px(16.))
+            .py(px(12.))
             .child(
                 Switch::new("arrow-page-navigation")
+                    .small()
                     .label("Use Left and Right arrow keys to turn pages")
                     .checked(enabled)
                     .on_click(move |enabled, window, cx| {
@@ -68,7 +111,7 @@ impl Viewer {
             )
             .child(
                 div()
-                    .text_size(px(13.))
+                    .text_size(px(12.))
                     .text_color(cx.theme().muted_foreground)
                     .child("Page Up and Page Down stay available."),
             )
