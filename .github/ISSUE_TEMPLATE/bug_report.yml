@@ -1,0 +1,49 @@
+name: Bug report
+description: Report something that went wrong in DuxViewer.
+labels:
+  - bug
+body:
+  - type: input
+    id: version
+    attributes:
+      label: DuxViewer version
+      placeholder: e.g. v0.1.2
+    validations:
+      required: true
+
+  - type: input
+    id: operating-system
+    attributes:
+      label: Operating system and version
+      placeholder: e.g. Ubuntu 24.04 or Windows 11
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: List the steps and include the document format if relevant.
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+    validations:
+      required: true
+
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behavior
+      description: Describe what happened and how often it occurs.
+    validations:
+      required: true
+
+  - type: textarea
+    id: attachments
+    attributes:
+      label: Screenshots or logs
+      description: Remove private information before attaching files or logs to this public issue.
