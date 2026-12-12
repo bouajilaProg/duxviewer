@@ -799,6 +799,7 @@ impl Viewer {
             .map(|entry| entry.path.clone())
             .collect();
         let file_focus = self.focus.clone();
+        let recent_focus = self.focus.clone();
         let view_focus = self.focus.clone();
         let theme_viewer = cx.entity().downgrade();
         let help_focus = self.focus.clone();
@@ -836,7 +837,8 @@ impl Viewer {
                     .ghost()
                     .small()
                     .label("Recent ▾")
-                    .dropdown_menu(move |mut menu, _, _| {
+                    .dropdown_menu(move |menu, _, _| {
+                        let mut menu = menu.action_context(recent_focus.clone());
                         if recent_files.is_empty() {
                             return menu.label("No recent files yet");
                         }
