@@ -515,7 +515,11 @@ impl Render for Viewer {
             .bg(cx.theme().background)
             .text_color(cx.theme().foreground)
             .id("viewer")
-            .key_context("DuxViewer")
+            .key_context(if self.pages.is_empty() {
+                "DuxViewer"
+            } else {
+                "DuxViewer PaginatedDocument"
+            })
             .track_focus(&self.focus)
             .on_action(cx.listener(|this, _: &Open, _, cx| this.open_dialog(cx)))
             .on_action(cx.listener(|this, _: &PreviousFile, _, cx| this.neighbor(-1, cx)))
@@ -795,13 +799,14 @@ impl Viewer {
             .map(|entry| entry.path.clone())
             .collect();
         let file_focus = self.focus.clone();
+        let recent_focus = self.focus.clone();
         let view_focus = self.focus.clone();
         let theme_viewer = cx.entity().downgrade();
         let help_focus = self.focus.clone();
         let has_file = self.current.is_some();
         let has_document = self.document.is_some();
         let has_pages = !self.pages.is_empty();
-        div()
+        let bar = div()
             .w_full()
             .flex_none()
             .flex()
@@ -832,7 +837,8 @@ impl Viewer {
                     .ghost()
                     .small()
                     .label("Recent ▾")
-                    .dropdown_menu(move |mut menu, _, _| {
+                    .dropdown_menu(move |menu, _, _| {
+                        let mut menu = menu.action_context(recent_focus.clone());
                         if recent_files.is_empty() {
                             return menu.label("No recent files yet");
                         }
@@ -905,7 +911,21 @@ impl Viewer {
                             .menu("Copy log path", Box::new(CopyLogPath))
                     }),
             )
-            .into_any_element()
+            ;
+        #[cfg(feature = "dev-build")]
+        let bar = bar.child(
+            div()
+                .min_w_0()
+                .truncate()
+                .rounded(px(4.))
+                .px(px(8.))
+                .py(px(3.))
+                .text_size(px(12.))
+                .bg(rgb(0xffdf84))
+                .text_color(rgb(0x302200))
+                .child(concat!("DEV · ", env!("DUXVIEWER_DEV_BRANCH"))),
+        );
+        bar.into_any_element()
     }
 
     fn toolbar(&self, cx: &mut Context<Self>) -> AnyElement {
@@ -962,8 +982,11 @@ impl Viewer {
                     .ghost()
                     .small()
                     .label("Find")
-                    .on_click(cx.listener(|this, _, _, cx| {
+                    .on_click(cx.listener(|this, _, window, cx| {
                         this.search_visible = !this.search_visible;
+                        if !this.search_visible {
+                            this.focus.focus(window);
+                        }
                         cx.notify();
                     })),
             )
@@ -1005,10 +1028,16 @@ pub fn run(initial_path: Option<PathBuf>) {
             cx.bind_keys([
                 KeyBinding::new("pageup", PreviousPage, Some("DuxViewer")),
                 KeyBinding::new("pagedown", NextPage, Some("DuxViewer")),
-                KeyBinding::new("ctrl-+", ZoomIn, Some("DuxViewer")),
-                KeyBinding::new("ctrl-shift-=", ZoomIn, Some("DuxViewer")),
-                KeyBinding::new("ctrl-shift-+", ZoomIn, Some("DuxViewer")),
-                KeyBinding::new("ctrl--", ZoomOut, Some("DuxViewer")),
+            ]);
+            let zoom_context = Some("PaginatedDocument && !Input");
+            cx.bind_keys([
+                KeyBinding::new("ctrl-=", ZoomIn, zoom_context),
+                KeyBinding::new("ctrl-+", ZoomIn, zoom_context),
+                KeyBinding::new("ctrl-shift-=", ZoomIn, zoom_context),
+                KeyBinding::new("ctrl-shift-+", ZoomIn, zoom_context),
+                KeyBinding::new("ctrl-add", ZoomIn, zoom_context),
+                KeyBinding::new("ctrl--", ZoomOut, zoom_context),
+                KeyBinding::new("ctrl-subtract", ZoomOut, zoom_context),
             ]);
             cx.bind_keys([
                 KeyBinding::new("ctrl-c", CopySelection, Some("DuxViewer")),
