@@ -7,12 +7,13 @@ use gpui_component::input::{Input, InputState};
 use gpui_component::menu::{DropdownMenu, PopupMenuItem};
 use gpui_component::{ActiveTheme, Root};
 use gpui_component::{
-    Disableable, Sizable,
+    Disableable, Selectable, Sizable,
     button::{Button, ButtonVariants},
 };
 use std::sync::{Arc, Mutex};
 pub mod branding;
 mod search;
+mod settings;
 mod theme;
 use search::SearchUi;
 use std::{borrow::Cow, path::PathBuf};
@@ -113,6 +114,8 @@ pub struct Viewer {
     pub search_visible: bool,
     pub recent_files_visible: bool,
     pub sheet_options_visible: bool,
+    settings_visible: bool,
+    arrow_page_navigation: bool,
 }
 impl Viewer {
     fn new(paths: AppPaths, window: &mut Window, cx: &mut Context<Self>) -> Self {
@@ -120,6 +123,8 @@ impl Viewer {
             search_visible: false,
             recent_files_visible: false,
             sheet_options_visible: false,
+            settings_visible: false,
+            arrow_page_navigation: settings::load_arrow_page_navigation(&paths.config),
             history: History::load(&paths.state),
             paths,
             current: None,
@@ -363,6 +368,7 @@ impl Viewer {
     }
     pub(crate) fn home(&mut self, cx: &mut Context<Self>) {
         self.recent_files_visible = false;
+        self.settings_visible = false;
         self.clear_document_selection();
         self.save_position();
         self.search.cancel();
@@ -408,6 +414,7 @@ impl Viewer {
     }
     pub fn load_path(&mut self, path: PathBuf, delimiter: Option<u8>, cx: &mut Context<Self>) {
         self.recent_files_visible = false;
+        self.settings_visible = false;
         self.clear_document_selection();
         self.save_position();
         self.search.cancel();
@@ -515,7 +522,13 @@ impl Render for Viewer {
             .bg(cx.theme().background)
             .text_color(cx.theme().foreground)
             .id("viewer")
-            .key_context("DuxViewer")
+            .key_context(if self.settings_visible || self.pages.is_empty() {
+                "DuxViewer"
+            } else if self.arrow_page_navigation {
+                "DuxViewer PaginatedDocument ArrowPageNavigation"
+            } else {
+                "DuxViewer PaginatedDocument"
+            })
             .track_focus(&self.focus)
             .on_action(cx.listener(|this, _: &Open, _, cx| this.open_dialog(cx)))
             .on_action(cx.listener(|this, _: &PreviousFile, _, cx| this.neighbor(-1, cx)))
@@ -555,6 +568,12 @@ impl Render for Viewer {
                 cx.notify();
             }))
             .on_action(cx.listener(|this, _: &Dismiss, window, cx| {
+                if this.settings_visible {
+                    this.settings_visible = false;
+                    this.focus.focus(window);
+                    cx.notify();
+                    return;
+                }
                 this.document_selection = None;
                 this.selecting_text = false;
                 this.search.cancel();
@@ -567,6 +586,9 @@ impl Render for Viewer {
                 window.remove_window();
             }))
             .on_action(cx.listener(|this, _: &Find, window, cx| {
+                if this.settings_visible {
+                    return;
+                }
                 this.search_visible = true;
                 this.search
                     .query
@@ -620,13 +642,15 @@ impl Render for Viewer {
                     .flex()
                     .flex_col()
                     .child(self.menu_bar(cx))
-                    .when(self.current.is_some(), |content| {
-                        content.child(self.toolbar(cx))
-                    })
-                    .when(self.document.is_some() && self.search_visible, |d| {
-                        d.child(self.search_bar(cx))
-                    })
-                    .when(!self.pages.is_empty(), |this| {
+                    .when(
+                        !self.settings_visible && self.current.is_some(),
+                        |content| content.child(self.toolbar(cx)),
+                    )
+                    .when(
+                        !self.settings_visible && self.document.is_some() && self.search_visible,
+                        |d| d.child(self.search_bar(cx)),
+                    )
+                    .when(!self.settings_visible && !self.pages.is_empty(), |this| {
                         this.child(self.reading_controls(window, cx))
                     })
                     .child(
@@ -636,7 +660,9 @@ impl Render for Viewer {
                             .min_w_0()
                             .w_full()
                             .overflow_hidden()
-                            .child(if self.loading {
+                            .child(if self.settings_visible {
+                                self.settings_panel(cx)
+                            } else if self.loading {
                                 div()
                     .p_8()
                     .child("Opening document… You can open another file while this finishes.")
@@ -799,8 +825,8 @@ impl Viewer {
         let theme_viewer = cx.entity().downgrade();
         let help_focus = self.focus.clone();
         let has_file = self.current.is_some();
-        let has_document = self.document.is_some();
-        let has_pages = !self.pages.is_empty();
+        let has_document = !self.settings_visible && self.document.is_some();
+        let has_pages = !self.settings_visible && !self.pages.is_empty();
         let bar = div()
             .w_full()
             .flex_none()
@@ -905,7 +931,18 @@ impl Viewer {
                             .menu("Copy log path", Box::new(CopyLogPath))
                     }),
             )
-            ;
+            .child(
+                Button::new("settings-tab")
+                    .ghost()
+                    .small()
+                    .label("Settings")
+                    .selected(self.settings_visible)
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.settings_visible = !this.settings_visible;
+                        this.focus.focus(window);
+                        cx.notify();
+                    })),
+            );
         #[cfg(feature = "dev-build")]
         let bar = bar.child(
             div()
@@ -1020,8 +1057,8 @@ pub fn run(initial_path: Option<PathBuf>) {
                 KeyBinding::new("ctrl-h", Home, Some("DuxViewer")),
             ]);
             cx.bind_keys([
-                KeyBinding::new("pageup", PreviousPage, Some("DuxViewer && !Input")),
-                KeyBinding::new("pagedown", NextPage, Some("DuxViewer && !Input")),
+                KeyBinding::new("pageup", PreviousPage, Some("PaginatedDocument && !Input")),
+                KeyBinding::new("pagedown", NextPage, Some("PaginatedDocument && !Input")),
                 KeyBinding::new("ctrl-+", ZoomIn, Some("DuxViewer")),
                 KeyBinding::new("ctrl-shift-=", ZoomIn, Some("DuxViewer")),
                 KeyBinding::new("ctrl-shift-+", ZoomIn, Some("DuxViewer")),
@@ -1032,8 +1069,10 @@ pub fn run(initial_path: Option<PathBuf>) {
                 KeyBinding::new("ctrl-a", SelectDocumentText, Some("DuxViewer")),
                 KeyBinding::new("up", CellUp, Some("DuxViewer")),
                 KeyBinding::new("down", CellDown, Some("DuxViewer")),
-                KeyBinding::new("left", CellLeft, Some("DuxViewer")),
-                KeyBinding::new("right", CellRight, Some("DuxViewer")),
+                KeyBinding::new("left", CellLeft, Some("DuxViewer && !PaginatedDocument")),
+                KeyBinding::new("right", CellRight, Some("DuxViewer && !PaginatedDocument")),
+                KeyBinding::new("left", PreviousPage, Some("ArrowPageNavigation && !Input")),
+                KeyBinding::new("right", NextPage, Some("ArrowPageNavigation && !Input")),
                 KeyBinding::new("shift-up", ExtendUp, Some("DuxViewer")),
                 KeyBinding::new("shift-down", ExtendDown, Some("DuxViewer")),
                 KeyBinding::new("shift-left", ExtendLeft, Some("DuxViewer")),
