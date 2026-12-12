@@ -53,6 +53,18 @@ cargo run --locked -- examples/samples/annual_report.pdf
 
 `cargo run` builds the debug binary before launching it.
 
+## Package a Linux development build
+
+Run `bash scripts/package.sh --dev` from a branch checkout. The archive name
+includes the branch, and the app shows `DEV` and the branch in its top bar.
+For a local development run with the same label:
+
+```sh
+DUXVIEWER_DEV_BRANCH="$(git branch --show-current)" cargo run --locked --features dev-build
+```
+
+The standard release packaging command uses the production UI.
+
 ## Checks
 
 ```sh

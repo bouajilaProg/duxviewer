@@ -801,7 +801,7 @@ impl Viewer {
         let has_file = self.current.is_some();
         let has_document = self.document.is_some();
         let has_pages = !self.pages.is_empty();
-        div()
+        let bar = div()
             .w_full()
             .flex_none()
             .flex()
@@ -905,7 +905,21 @@ impl Viewer {
                             .menu("Copy log path", Box::new(CopyLogPath))
                     }),
             )
-            .into_any_element()
+            ;
+        #[cfg(feature = "dev-build")]
+        let bar = bar.child(
+            div()
+                .min_w_0()
+                .truncate()
+                .rounded(px(4.))
+                .px(px(8.))
+                .py(px(3.))
+                .text_size(px(12.))
+                .bg(rgb(0xffdf84))
+                .text_color(rgb(0x302200))
+                .child(concat!("DEV · ", env!("DUXVIEWER_DEV_BRANCH"))),
+        );
+        bar.into_any_element()
     }
 
     fn toolbar(&self, cx: &mut Context<Self>) -> AnyElement {

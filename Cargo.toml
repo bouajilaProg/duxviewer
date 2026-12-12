@@ -7,6 +7,9 @@ description = "Local read-only document viewer built with GPUI"
 license = "MIT"
 repository = "https://github.com/bouajilaProg/duxviewer"
 
+[features]
+dev-build = []
+
 [dependencies]
 anyhow = "1"
 gpui = "=0.2.2"
