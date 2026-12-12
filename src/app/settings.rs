@@ -1,10 +1,6 @@
 use super::Viewer;
 use gpui::{prelude::*, *};
-use gpui_component::{
-    ActiveTheme, Sizable, StyledExt, WindowExt,
-    button::{Button, ButtonVariants},
-    switch::Switch,
-};
+use gpui_component::{ActiveTheme, Sizable, switch::Switch};
 use std::{io::Write, path::Path};
 
 const ARROW_PAGE_NAVIGATION_FILE: &str = "arrow-page-navigation";
@@ -30,84 +26,25 @@ fn save_arrow_page_navigation(directory: &Path, enabled: bool) -> anyhow::Result
 }
 
 impl Viewer {
-    pub(super) fn open_settings(window: &mut Window, cx: &mut Context<Self>) {
-        let viewer = cx.entity().downgrade();
-        // Let the View menu dismiss and restore focus before the dialog takes it.
-        window.defer(cx, move |window, cx| {
-            window.open_dialog(cx, move |dialog, _, cx| {
-                let Some(viewer) = viewer.upgrade() else {
-                    return dialog;
-                };
-                let enabled = viewer.read(cx).arrow_page_navigation;
-                let theme = cx.theme();
-                dialog
-                    .width(px(420.))
-                    .p_0()
-                    .overflow_hidden()
-                    .bg(theme.background)
-                    .text_color(theme.foreground)
-                    .text_size(px(14.))
-                    .border_1()
-                    .border_color(theme.border)
-                    .rounded(theme.radius)
-                    .title(
-                        div()
-                            .px(px(16.))
-                            .py(px(8.))
-                            .bg(theme.muted)
-                            .border_b_1()
-                            .border_color(theme.border)
-                            .font_medium()
-                            .child("Settings"),
-                    )
-                    .close_button(false)
-                    .footer(|_, _, _, cx| {
-                        vec![
-                            div()
-                                .w_full()
-                                .flex()
-                                .justify_end()
-                                .px(px(16.))
-                                .py(px(6.))
-                                .border_t_1()
-                                .border_color(cx.theme().border)
-                                .child(
-                                    Button::new("settings-done")
-                                        .ghost()
-                                        .small()
-                                        .label("Done")
-                                        .on_click(|_, window, cx| window.close_dialog(cx)),
-                                ),
-                        ]
-                    })
-                    .child(Self::settings_panel(viewer, enabled, cx))
-            });
-        });
-    }
-
-    fn settings_panel(viewer: Entity<Self>, enabled: bool, cx: &App) -> AnyElement {
+    pub(super) fn settings_panel(&self, cx: &mut Context<Self>) -> AnyElement {
         div()
             .flex()
             .flex_col()
             .gap(px(6.))
-            .px(px(16.))
-            .py(px(12.))
+            .p_4()
             .child(
                 Switch::new("arrow-page-navigation")
                     .small()
                     .label("Use Left and Right arrow keys to turn pages")
-                    .checked(enabled)
-                    .on_click(move |enabled, window, cx| {
-                        viewer.update(cx, |this, cx| {
-                            this.arrow_page_navigation = *enabled;
-                            if let Err(error) = save_arrow_page_navigation(&this.paths.config, *enabled) {
-                                tracing::warn!(%error, "Cannot save page navigation preference");
-                                this.status = "Page navigation changed for this session. The preference could not be saved.".into();
-                            }
-                            cx.notify();
-                        });
-                        window.refresh();
-                    }),
+                    .checked(self.arrow_page_navigation)
+                    .on_click(cx.listener(|this, enabled: &bool, _, cx| {
+                        this.arrow_page_navigation = *enabled;
+                        if let Err(error) = save_arrow_page_navigation(&this.paths.config, *enabled) {
+                            tracing::warn!(%error, "Cannot save page navigation preference");
+                            this.status = "Page navigation changed for this session. The preference could not be saved.".into();
+                        }
+                        cx.notify();
+                    })),
             )
             .child(
                 div()
