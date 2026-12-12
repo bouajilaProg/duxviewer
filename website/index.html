@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="DuxViewer is a free, native desktop viewer for PDF, Word, Excel, and CSV files. Read offline on Linux and Windows.">
+  <meta name="description" content="DuxViewer is a free, read-only desktop viewer for Linux and Windows. Open PDF, Word, Excel, and CSV files offline, with Markdown and TXT support in source builds.">
   <meta name="theme-color" content="#f8f7f2">
   <meta property="og:type" content="website">
   <meta property="og:title" content="DuxViewer — Your documents. Nothing in the way.">
@@ -29,7 +29,7 @@
   <a class="skip" href="#main">Skip to content</a>
   <header class="site-header">
     <div class="wrap masthead">
-      <a class="brand" href="#top"><img src="assets/duck.svg" width="36" height="36" alt="">DuxViewer</a>
+      <a class="brand" href="./"><img src="assets/duck.svg" width="36" height="36" alt="">DuxViewer</a>
       <nav aria-label="Main navigation">
         <a href="#features">Features</a>
         <a href="contribute.html">Developers</a>
@@ -49,14 +49,14 @@
     <section class="wrap hero" aria-labelledby="hero-title">
       <div class="hero-copy">
         <h1 id="hero-title"><span>Your documents.</span> <span>Nothing in the way.</span></h1>
-        <p class="lede">A lightweight, native desktop viewer for PDFs, Word documents, spreadsheets, and CSV files. No office suite or cloud account required.</p>
+        <p class="lede">A lightweight, read-only desktop viewer for PDFs, Word documents, spreadsheets, and CSV files. No office suite or cloud account required.</p>
         <div class="actions">
           <a class="button" href="#download"><svg class="icon" aria-hidden="true"><use href="#download-icon"/></svg>Download DuxViewer</a>
-          <a class="button button-quiet" href="https://github.com/bouajilaProg/duxviewer"><svg class="icon" aria-hidden="true"><use href="#github-icon"/></svg>View on GitHub</a>
+          <!-- latest-release -->
         </div>
         <p class="availability">Free &amp; open source <span>·</span> Linux &amp; Windows <span>·</span> Works offline</p>
       </div>
-      <figure class="hero-visual">
+      <figure>
         <div class="screen-frame">
           <div class="screen-label">DuxViewer <span>PDF preview</span></div>
           <img src="assets/app-pdf.webp" width="1280" height="720" alt="The sample annual report in DuxViewer, with search, page, zoom, and fit controls visible." fetchpriority="high">
@@ -71,13 +71,13 @@
         <li><svg class="icon" aria-hidden="true"><use href="#document-icon"/></svg>DOCX / DOC</li>
         <li><svg class="icon" aria-hidden="true"><use href="#document-icon"/></svg>XLSX / XLS</li>
         <li><svg class="icon" aria-hidden="true"><use href="#document-icon"/></svg>CSV</li>
+        <li><svg class="icon" aria-hidden="true"><use href="#document-icon"/></svg>Markdown / TXT</li>
       </ul>
     </section>
 
     <section class="wrap section demo" aria-labelledby="demo-title">
       <div class="section-heading">
         <h2 id="demo-title">Less between you and the document.</h2>
-        <p>A focused reading experience, built around your files.</p>
       </div>
       <div class="demo-frame">
         <video id="demo-video" controls playsinline preload="none" poster="assets/app-pdf.webp" width="1280" height="800" aria-label="DuxViewer demonstration">
@@ -94,11 +94,11 @@
 
     <section id="features" class="section feature-band" aria-labelledby="features-title">
       <div class="wrap">
-        <div class="section-heading"><h2 id="features-title">Tools for reading.</h2><p>Find a passage, check a number, and pick up where you left off.</p></div>
+        <div class="section-heading"><h2 id="features-title">Tools for reading.</h2></div>
         <article class="feature">
           <div>
             <h3>Find what matters.</h3>
-            <p>Search document text and see each match highlighted on the page. Jump to a page, zoom in, or fit the document to your window. Recent files remember where you left off.</p>
+            <p>Find highlighted matches in PDF and Word documents. Drag to select text, Shift-click to extend the selection, and press Ctrl+C to copy.</p>
             <p class="shortcut"><kbd>Ctrl</kbd> + <kbd>F</kbd> to find</p>
           </div>
           <figure class="screen-frame"><img src="assets/app-search.webp" width="1280" height="720" loading="lazy" decoding="async" alt="DuxViewer’s Find toolbar and yellow highlights on matching PDF text."></figure>
@@ -121,7 +121,6 @@
     <section class="wrap section native" aria-labelledby="native-title">
       <div class="section-heading">
         <h2 id="native-title">Native by design.</h2>
-        <p>Rust and GPUI power the desktop interface. Document reading stays inside the app.</p>
       </div>
       <dl class="native-list">
         <div><dt>Native performance</dt><dd>A Rust application with a GPUI desktop interface.</dd></div>
@@ -135,13 +134,14 @@
           <div><dt>23 ms</dt><dd>Wall time to index a synthetic CSV with 100,001 rows and 20 columns.</dd></div>
           <div><dt>249 ms</dt><dd>To open a packaged PDF sample and render its first page at 720 × 1019 pixels.</dd></div>
         </dl>
-        <p>Single-machine headless measurements. <a href="https://github.com/bouajilaProg/duxviewer/blob/main/docs/benchmarks.md">See how they were measured</a>.</p>
+        <p>Single-machine headless measurements. <a href="benchmarks.html">See how they were measured</a>.</p>
       </div>
     </section>
 
     <section id="download" class="section download" aria-labelledby="download-title">
       <div class="wrap">
-        <div class="section-heading"><h2 id="download-title">Your desktop. Your documents.</h2><p>Choose your platform and start reading.</p></div>
+        <div class="section-heading"><h2 id="download-title">Download DuxViewer</h2></div>
+        <p class="download-links"><a href="releases.html">Release notes</a> <span aria-hidden="true">·</span> <a href="guide.html">Using DuxViewer</a></p>
         <div class="platforms">
           <article class="platform" data-platform="linux">
             <div class="platform-heading">
@@ -186,7 +186,7 @@
             </details>
           </article>
         </div>
-        <p class="release-note">For both portable archives, keep the executable and bundled <code>lib/</code> folder together. <a href="https://github.com/bouajilaProg/duxviewer/releases/latest">Release notes and SHA-256 checksums</a>.</p>
+        <p class="release-note">For both portable archives, keep the executable and bundled <code>lib/</code> folder together. <a href="https://github.com/bouajilaProg/duxviewer/releases/latest">GitHub packages and SHA-256 checksums</a>.</p>
       </div>
     </section>
 
@@ -196,7 +196,7 @@
         <li><a href="https://github.com/bouajilaProg/duxviewer">GitHub repository</a></li>
         <li><a href="contribute.html">Contribute to development</a></li>
         <li><a href="https://github.com/bouajilaProg/duxviewer/issues">Report an issue</a></li>
-        <li><a href="https://github.com/bouajilaProg/duxviewer/releases">Release notes</a></li>
+        <li><a href="releases.html">Release notes</a></li>
       </ul>
     </section>
 
@@ -204,9 +204,11 @@
       <h2 id="faq-title">Frequently asked questions</h2>
       <div class="faq-list">
         <details><summary>Is DuxViewer free?</summary><p>Yes. It is free and open source under the MIT license.</p></details>
-        <details><summary>Which file formats are supported?</summary><p>PDF, Word (.docx and .doc), Excel (.xlsx and .xls), and CSV. Spreadsheet formulas display their saved values. Complex Word shapes and macros are not rendered.</p></details>
+        <details><summary>Which file formats are supported?</summary><p>The release opens PDF, Word (.docx and .doc), Excel (.xlsx and .xls), and CSV. Spreadsheet formulas display saved values.</p><p><a href="contribute.html#setup">Source builds</a> also open UTF-8 Markdown (.md and .markdown) and plain text (.txt). Markdown displays formatted headings, lists, and code. TXT preserves literal text and indentation. Files larger than 128 KiB open in a paged source view.</p></details>
         <details><summary>Does DuxViewer work offline?</summary><p>Yes. Once installed, document loading, rendering, and search run locally without an internet connection.</p></details>
         <details><summary>Can I edit documents?</summary><p>DuxViewer opens files read-only. You can search and copy supported content, and your original files stay intact.</p></details>
+        <details><summary>How do I change the app theme?</summary><p>Choose Light, Dark, Catppuccin Mocha, or Tokyo Night under <strong>View → Theme</strong>. DuxViewer remembers your choice across restarts.</p></details>
+        <details><summary>Where are my recent files?</summary><p>Open a file from the <strong>Recent</strong> menu or choose <strong>Show recent files</strong> on the welcome screen to reveal filenames.</p></details>
         <details><summary>Does it require Microsoft Office or LibreOffice?</summary><p>No. Word and spreadsheet support compile into the app, and PDFium ships with the portable packages.</p></details>
         <details><summary>Why does Windows show a SmartScreen warning?</summary><p>The current Windows binary is unsigned. Windows may warn when you first launch it. You can check the archive against the SHA-256 file on the official GitHub release.</p></details>
         <details><summary>Does DuxViewer support scanned PDFs?</summary><p>It displays scanned pages. Search needs an existing text layer, so image-only PDFs require external OCR before their text can be searched.</p></details>
@@ -216,7 +218,7 @@
   </main>
 
   <footer class="wrap site-footer">
-    <div><a class="brand" href="#top"><img src="assets/duck.svg" width="32" height="32" alt="">DuxViewer</a><p>A native, read-only document viewer.</p></div>
+    <div><a class="brand" href="./"><img src="assets/duck.svg" width="32" height="32" alt="">DuxViewer</a><p>A native, read-only document viewer.</p></div>
     <nav aria-label="Footer">
       <a href="https://github.com/bouajilaProg/duxviewer">GitHub</a>
       <a href="#download">Download</a>

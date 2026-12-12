@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Open, search, and copy document content with DuxViewer on Linux and Windows.">
+  <meta name="theme-color" content="#f8f7f2">
+  <title>Using DuxViewer · DuxViewer</title>
+  <link rel="icon" href="assets/duck.svg" type="image/svg+xml">
+  <script src="theme.js"></script>
+  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="reading.css">
+</head>
+<body id="top">
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="site-header">
+    <div class="wrap masthead">
+      <a class="brand" href="./"><img src="assets/duck.svg" width="36" height="36" alt="">DuxViewer</a>
+      <nav aria-label="Main navigation">
+        <a href="guide.html" aria-current="page">User guide</a>
+        <a href="releases.html">Release notes</a>
+        <a href="contribute.html">Developers</a>
+        <a class="nav-download" href="./#download">Download</a>
+        <button class="theme-toggle" type="button" aria-label="Dark mode" aria-pressed="false" title="Dark mode" hidden>
+          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true">
+            <path class="theme-moon" d="M20.9 13.3A9 9 0 0 1 10.7 3.1a9 9 0 1 0 10.2 10.2Z"/>
+            <g class="theme-sun"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.4 1.4m11.2 11.2L19 19M5 19l1.4-1.4M17.6 6.4 19 5"/></g>
+          </svg>
+        </button>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main" class="wrap reading-page" tabindex="-1">
+    <h1>Using DuxViewer</h1>
+    <p class="lede">Open and read PDF, Word, Excel, and CSV files on your desktop. DuxViewer works offline and leaves your files unchanged.</p>
+    <p><a href="./#download">Download DuxViewer</a></p>
+
+    <section aria-labelledby="open">
+      <h2 id="open">Open a document</h2>
+      <p>Press <kbd>Ctrl</kbd>+<kbd>O</kbd> or choose <strong>File → Open document…</strong>. Choose a PDF, Word (.doc or .docx), Excel (.xls or .xlsx), or CSV file.</p>
+    </section>
+
+    <section aria-labelledby="find">
+      <h2 id="find">Find text</h2>
+      <p>Press <kbd>Ctrl</kbd>+<kbd>F</kbd> in a PDF or Word document and type a word or phrase. Use the find controls to move between matches.</p>
+      <p>Image-only PDFs need an OCR text layer before their text can be searched or selected.</p>
+    </section>
+
+    <section aria-labelledby="copy-text">
+      <h2 id="copy-text">Copy text from PDF or Word</h2>
+      <p>Drag over the text to select it, or Shift-click to extend the selection across pages. Press <kbd>Ctrl</kbd>+<kbd>C</kbd> to copy or <kbd>Esc</kbd> to clear the selection.</p>
+      <p>Copied spacing and indentation depend on how the file stores text. Some complex Word text can only be selected as a whole run.</p>
+    </section>
+
+    <section aria-labelledby="copy-cells">
+      <h2 id="copy-cells">Copy spreadsheet cells</h2>
+      <p>Choose a worksheet tab if the workbook has several sheets. Select the cells you need and press <kbd>Ctrl</kbd>+<kbd>C</kbd> to copy a tab-separated range.</p>
+      <p>DuxViewer shows saved formula results and does not recalculate formulas or run macros.</p>
+    </section>
+
+    <section aria-labelledby="theme">
+      <h2 id="theme">Choose a theme</h2>
+      <p>Open <strong>View → Theme</strong> and choose Light, Dark, Catppuccin Mocha, or Tokyo Night. DuxViewer saves the choice for the next launch.</p>
+    </section>
+
+    <section aria-labelledby="recent">
+      <h2 id="recent">Reopen a recent file</h2>
+      <p>Choose a file from the <strong>Recent</strong> menu to pick up where you left off. On the welcome screen, select <strong>Show recent files</strong> to reveal filenames.</p>
+    </section>
+  </main>
+  <footer class="wrap site-footer">
+    <a class="brand" href="./"><img src="assets/duck.svg" width="32" height="32" alt="">DuxViewer</a>
+    <nav aria-label="Footer">
+      <a href="contribute.html">Developers</a>
+      <a href="https://github.com/bouajilaProg/duxviewer/issues">Report an issue</a>
+      <a href="https://github.com/bouajilaProg/duxviewer">GitHub</a>
+    </nav>
+  </footer>
+</body>
+</html>

@@ -67,8 +67,15 @@ cargo build --locked
 
 Install the Visual Studio C++ build tools, Windows SDK (including `fxc.exe`), PowerShell 7, and Python 3 for packaging. Set `GPUI_FXC_PATH` to the SDK's x64 `fxc.exe` if GPUI cannot find it.
 
+## Prepare PDFium on Windows
+
 ```powershell
 pwsh -File scripts/bundle-pdfium.ps1
+```
+
+## Build and run on Windows
+
+```powershell
 cargo run --locked -- examples/samples/annual_report.pdf
 ```
 

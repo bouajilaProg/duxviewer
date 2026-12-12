@@ -4,7 +4,6 @@ if (contributeVersion) console.info(`DuxViewer Contribute page v${contributeVers
 const portal = document.querySelector(".developer");
 const narrowLayout = matchMedia("(max-width: 52rem)");
 const sidebar = document.querySelector("#developer-sidebar");
-const sidebarToggle = document.querySelector("#sidebar-toggle");
 const drawer = document.querySelector("#developer-drawer");
 const drawerToggle = document.querySelector("#drawer-toggle");
 const navigation = document.querySelector("#developer-nav");
@@ -12,23 +11,10 @@ const outline = document.querySelector(".developer-outline");
 const outlineLinks = outline.querySelector(".outline-links");
 const header = document.querySelector(".site-header");
 
-let collapsed = false;
 let jumpTarget;
-function syncSidebar() {
-  navigation.hidden = !narrowLayout.matches && collapsed;
-  const label = navigation.hidden ? "Show sidebar" : "Hide sidebar";
-  sidebarToggle.setAttribute("aria-expanded", String(!navigation.hidden));
-  sidebarToggle.setAttribute("aria-label", label);
-  sidebarToggle.title = label;
-  if (!narrowLayout.matches && drawer.open) drawer.close();
-}
-sidebarToggle.addEventListener("click", () => {
-  collapsed = !collapsed;
-  portal.dataset.sidebar = collapsed ? "collapsed" : "expanded";
-  syncSidebar();
+narrowLayout.addEventListener("change", event => {
+  if (!event.matches && drawer.open) drawer.close();
 });
-sidebarToggle.hidden = false;
-narrowLayout.addEventListener("change", syncSidebar);
 
 if (typeof drawer.showModal === "function") {
   drawerToggle.addEventListener("click", () => {
@@ -70,12 +56,14 @@ navigation.addEventListener("click", event => {
 });
 
 let active;
-let outlineGroup;
+let outlineSection;
+let outlineSteps = [];
 let frame = 0;
 let selectedByLink;
 
 function selectFragment(hash) {
   const target = document.getElementById(hash.slice(1));
+  if (target instanceof HTMLDetailsElement) target.open = true;
   const headingId = target?.closest("section[aria-labelledby]")?.getAttribute("aria-labelledby");
   selectedByLink = sections.find(section => section.heading === target || section.heading.id === headingId);
   queueSectionUpdate();
@@ -100,18 +88,28 @@ function updateSection() {
     current = sections.at(-1);
   }
   current = selectedByLink ?? current;
-  if (active === current) return;
-  active?.link.removeAttribute("aria-current");
-  current.link.setAttribute("aria-current", "location");
-  active = current;
-
-  const group = current.link.parentElement;
-  if (group !== outlineGroup) {
-    outlineLinks.replaceChildren(...Array.from(group.querySelectorAll("a"), link => link.cloneNode(true)));
-    outlineGroup = group;
+  if (active !== current) {
+    active?.link.removeAttribute("aria-current");
+    current.link.setAttribute("aria-current", "location");
+    active = current;
   }
-  for (const link of outlineLinks.querySelectorAll("a")) {
-    if (link.hash === current.link.hash) link.setAttribute("aria-current", "location");
+  if (current !== outlineSection) {
+    const section = current.heading.closest("section");
+    outlineSteps = Array.from(section.querySelectorAll("h3[id]"), heading => {
+      const link = document.createElement("a");
+      link.href = "#" + heading.id;
+      link.textContent = heading.textContent;
+      return { heading, link };
+    });
+    outlineLinks.replaceChildren(...outlineSteps.map(step => step.link));
+    outline.hidden = outlineSteps.length === 0;
+    outlineSection = current;
+  }
+  const fragmentStep = selectedByLink && outlineSteps.find(step => step.link.hash === location.hash);
+  const currentStep = fragmentStep || outlineSteps.findLast(step => step.heading.getBoundingClientRect().top <= edge);
+  for (const step of outlineSteps) {
+    const { link } = step;
+    if (step === currentStep) link.setAttribute("aria-current", "location");
     else link.removeAttribute("aria-current");
   }
 }
@@ -143,6 +141,5 @@ document.addEventListener("click", event => {
   }
 });
 window.addEventListener("resize", queueSectionUpdate);
-outline.hidden = false;
 updateHeaderHeight();
 selectFragment(location.hash);

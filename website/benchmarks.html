@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="How DuxViewer measured CSV indexing and PDF first-page rendering in a local headless run.">
+  <meta name="theme-color" content="#f8f7f2">
+  <title>Benchmarks · DuxViewer</title>
+  <link rel="icon" href="assets/duck.svg" type="image/svg+xml">
+  <script src="theme.js"></script>
+  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="reading.css">
+</head>
+<body id="top">
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="site-header">
+    <div class="wrap masthead">
+      <a class="brand" href="./"><img src="assets/duck.svg" width="36" height="36" alt="">DuxViewer</a>
+      <nav aria-label="Main navigation">
+        <a href="benchmarks.html" aria-current="page">Benchmarks</a>
+        <a href="contribute.html">Developers</a>
+        <a class="nav-download" href="./#download">Download</a>
+        <button class="theme-toggle" type="button" aria-label="Dark mode" aria-pressed="false" title="Dark mode" hidden>
+          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true">
+            <path class="theme-moon" d="M20.9 13.3A9 9 0 0 1 10.7 3.1a9 9 0 1 0 10.2 10.2Z"/>
+            <g class="theme-sun"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.4 1.4m11.2 11.2L19 19M5 19l1.4-1.4M17.6 6.4 19 5"/></g>
+          </svg>
+        </button>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main" class="wrap reading-page" tabindex="-1">
+    <h1>Benchmarks</h1>
+    <p class="lede">Single-machine headless measurements from <time datetime="2026-11-27">November 27, 2026</time>.</p>
+
+    <section aria-labelledby="csv">
+      <h2 id="csv">CSV indexing</h2>
+      <p>One local run used an optimized build to index a synthetic 16,877,991-byte CSV with 100,001 rows and 20 columns.</p>
+      <ul>
+        <li><strong>23 ms</strong> wall time</li>
+        <li><strong>19 ms</strong> backend elapsed time</li>
+        <li><strong>20,060 KiB</strong> peak process RSS, measured with Python’s <code>resource.getrusage</code></li>
+      </ul>
+    </section>
+
+    <section aria-labelledby="pdf">
+      <h2 id="pdf">PDF first-page rendering</h2>
+      <p>A separate headless run on the same machine opened a packaged PDF sample and rendered its first page at 720 × 1019 pixels in <strong>249 ms</strong>.</p>
+    </section>
+
+    <section aria-labelledby="scope">
+      <h2 id="scope">Measurement scope</h2>
+      <p>These figures cover backend work. The session did not record hardware details, GUI memory, GPU allocation, or time to first painted frame.</p>
+      <p><a href="https://github.com/bouajilaProg/duxviewer/blob/main/docs/benchmarks.md">Original benchmark notes</a> · <a href="https://github.com/bouajilaProg/duxviewer/blob/main/docs/VERIFICATION.md">Verification record</a></p>
+    </section>
+  </main>
+  <footer class="wrap site-footer">
+    <a class="brand" href="./"><img src="assets/duck.svg" width="32" height="32" alt="">DuxViewer</a>
+    <nav aria-label="Footer">
+      <a href="contribute.html">Developers</a>
+      <a href="https://github.com/bouajilaProg/duxviewer">GitHub</a>
+    </nav>
+  </footer>
+</body>
+</html>

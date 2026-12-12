@@ -1,0 +1,49 @@
+.reading-page {
+  padding-block: clamp(1.5rem, 3vw, 2.5rem) clamp(2rem, 6vw, 5rem);
+}
+
+.reading-page > h1 { margin-bottom: .75rem; }
+.reading-page .lede { margin-bottom: .65rem; }
+.reading-page > p { margin-block: .6rem; }
+.reading-page > section {
+  border-top: 1px solid var(--line);
+  margin-top: 1.5rem;
+  padding-top: 1.55rem;
+}
+.reading-page h2 {
+  font-size: clamp(1.45rem, 3vw, 2rem);
+  letter-spacing: -.03em;
+}
+.reading-page section p { margin-block: .65rem; }
+.reading-page kbd, .reading-page code {
+  background: var(--wash);
+  border-radius: .2rem;
+  padding: .06em .23em;
+}
+
+.release-index ul, .release-links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .65rem 1.15rem;
+  padding: 0;
+  list-style: none;
+}
+.release-index { margin-top: 1.25rem; }
+.release-entry h2 a { text-decoration: none; }
+.release-entry h2 a:hover { text-decoration: underline; }
+.release-entry .release-meta {
+  margin-bottom: 1rem;
+  font-size: .9rem;
+  font-variant-numeric: tabular-nums;
+}
+.release-body { overflow-wrap: anywhere; }
+.release-body :is(h3, h4, h5, h6) { margin-top: 1rem; font-size: 1.1rem; }
+.release-body pre, .release-body table { display: block; overflow-x: auto; }
+.release-links { font-size: .9rem; }
+.release-links .button { min-height: 2.55rem; padding: .35rem .75rem; }
+
+.masthead [aria-current="page"] {
+  text-decoration: underline;
+  text-underline-offset: .3em;
+}

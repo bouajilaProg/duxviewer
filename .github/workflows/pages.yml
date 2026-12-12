@@ -7,7 +7,13 @@ on:
       - 'docs/**'
       - 'CONTRIBUTING.md'
       - 'scripts/build-website.py'
+      - 'scripts/website_releases.py'
       - '.github/workflows/pages.yml'
+  release:
+    types: [published, edited, unpublished, deleted]
+  workflow_run:
+    workflows: [Release]
+    types: [completed]
   workflow_dispatch:
 permissions:
   contents: read
@@ -16,6 +22,8 @@ concurrency:
   cancel-in-progress: false
 jobs:
   deploy:
+    # Releases created with GITHUB_TOKEN don't trigger a release event workflow.
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -26,9 +34,16 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: main
       - uses: actions/configure-pages@v6
       - name: Build the static site
-        run: python3 scripts/build-website.py "$RUNNER_TEMP/duxviewer-site"
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 -m venv "$RUNNER_TEMP/website-venv"
+          "$RUNNER_TEMP/website-venv/bin/pip" install markdown-it-py==4.2.0
+          "$RUNNER_TEMP/website-venv/bin/python" scripts/build-website.py "$RUNNER_TEMP/duxviewer-site" --fetch-releases
       - uses: actions/upload-pages-artifact@v5
         with:
           path: ${{ runner.temp }}/duxviewer-site
