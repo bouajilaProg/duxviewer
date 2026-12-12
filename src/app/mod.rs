@@ -7,7 +7,7 @@ use gpui_component::input::{Input, InputState};
 use gpui_component::menu::{DropdownMenu, PopupMenuItem};
 use gpui_component::{ActiveTheme, Root};
 use gpui_component::{
-    Disableable, Selectable, Sizable,
+    Disableable, Sizable,
     button::{Button, ButtonVariants},
 };
 use std::sync::{Arc, Mutex};
@@ -42,6 +42,7 @@ actions!(
         ExtendLeft,
         ExtendRight,
         Find,
+        OpenSettings,
         NextResult,
         PreviousResult,
         Dismiss,
@@ -114,7 +115,6 @@ pub struct Viewer {
     pub search_visible: bool,
     pub recent_files_visible: bool,
     pub sheet_options_visible: bool,
-    settings_visible: bool,
     arrow_page_navigation: bool,
 }
 impl Viewer {
@@ -123,7 +123,6 @@ impl Viewer {
             search_visible: false,
             recent_files_visible: false,
             sheet_options_visible: false,
-            settings_visible: false,
             arrow_page_navigation: settings::load_arrow_page_navigation(&paths.config),
             history: History::load(&paths.state),
             paths,
@@ -368,7 +367,6 @@ impl Viewer {
     }
     pub(crate) fn home(&mut self, cx: &mut Context<Self>) {
         self.recent_files_visible = false;
-        self.settings_visible = false;
         self.clear_document_selection();
         self.save_position();
         self.search.cancel();
@@ -414,7 +412,6 @@ impl Viewer {
     }
     pub fn load_path(&mut self, path: PathBuf, delimiter: Option<u8>, cx: &mut Context<Self>) {
         self.recent_files_visible = false;
-        self.settings_visible = false;
         self.clear_document_selection();
         self.save_position();
         self.search.cancel();
@@ -522,7 +519,7 @@ impl Render for Viewer {
             .bg(cx.theme().background)
             .text_color(cx.theme().foreground)
             .id("viewer")
-            .key_context(if self.settings_visible || self.pages.is_empty() {
+            .key_context(if self.pages.is_empty() {
                 "DuxViewer"
             } else if self.arrow_page_navigation {
                 "DuxViewer PaginatedDocument ArrowPageNavigation"
@@ -568,12 +565,6 @@ impl Render for Viewer {
                 cx.notify();
             }))
             .on_action(cx.listener(|this, _: &Dismiss, window, cx| {
-                if this.settings_visible {
-                    this.settings_visible = false;
-                    this.focus.focus(window);
-                    cx.notify();
-                    return;
-                }
                 this.document_selection = None;
                 this.selecting_text = false;
                 this.search.cancel();
@@ -586,14 +577,14 @@ impl Render for Viewer {
                 window.remove_window();
             }))
             .on_action(cx.listener(|this, _: &Find, window, cx| {
-                if this.settings_visible {
-                    return;
-                }
                 this.search_visible = true;
                 this.search
                     .query
                     .update(cx, |input, cx| input.focus(window, cx));
                 cx.notify();
+            }))
+            .on_action(cx.listener(|_, _: &OpenSettings, window, cx| {
+                Self::open_settings(window, cx);
             }))
             .on_action(cx.listener(|this, _: &NextResult, _, cx| this.search_result(1, cx)))
             .on_action(cx.listener(|this, _: &PreviousResult, _, cx| this.search_result(-1, cx)))
@@ -642,15 +633,13 @@ impl Render for Viewer {
                     .flex()
                     .flex_col()
                     .child(self.menu_bar(cx))
-                    .when(
-                        !self.settings_visible && self.current.is_some(),
-                        |content| content.child(self.toolbar(cx)),
-                    )
-                    .when(
-                        !self.settings_visible && self.document.is_some() && self.search_visible,
-                        |d| d.child(self.search_bar(cx)),
-                    )
-                    .when(!self.settings_visible && !self.pages.is_empty(), |this| {
+                    .when(self.current.is_some(), |content| {
+                        content.child(self.toolbar(cx))
+                    })
+                    .when(self.document.is_some() && self.search_visible, |d| {
+                        d.child(self.search_bar(cx))
+                    })
+                    .when(!self.pages.is_empty(), |this| {
                         this.child(self.reading_controls(window, cx))
                     })
                     .child(
@@ -660,9 +649,7 @@ impl Render for Viewer {
                             .min_w_0()
                             .w_full()
                             .overflow_hidden()
-                            .child(if self.settings_visible {
-                                self.settings_panel(cx)
-                            } else if self.loading {
+                            .child(if self.loading {
                                 div()
                     .p_8()
                     .child("Opening document… You can open another file while this finishes.")
@@ -761,6 +748,20 @@ impl Render for Viewer {
     }
 }
 
+struct ViewerWindow {
+    viewer: Entity<Viewer>,
+}
+
+impl Render for ViewerWindow {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .size_full()
+            .relative()
+            .child(self.viewer.clone())
+            .children(Root::render_dialog_layer(window, cx))
+    }
+}
+
 impl Viewer {
     pub fn save_position(&mut self) {
         if self.loading || self.document.is_none() {
@@ -826,8 +827,8 @@ impl Viewer {
         let theme_viewer = cx.entity().downgrade();
         let help_focus = self.focus.clone();
         let has_file = self.current.is_some();
-        let has_document = !self.settings_visible && self.document.is_some();
-        let has_pages = !self.settings_visible && !self.pages.is_empty();
+        let has_document = self.document.is_some();
+        let has_pages = !self.pages.is_empty();
         let bar = div()
             .w_full()
             .flex_none()
@@ -888,6 +889,8 @@ impl Viewer {
                     .dropdown_menu(move |menu, window, cx| {
                         let viewer = theme_viewer.clone();
                         menu.action_context(view_focus.clone())
+                            .menu("Settings…", Box::new(OpenSettings))
+                            .separator()
                             .menu_with_disabled("Find text…", Box::new(Find), !has_document)
                             .separator()
                             .menu_with_disabled("Zoom in", Box::new(ZoomIn), !has_pages)
@@ -932,18 +935,6 @@ impl Viewer {
                             .menu("Open logs folder", Box::new(OpenLogs))
                             .menu("Copy log path", Box::new(CopyLogPath))
                     }),
-            )
-            .child(
-                Button::new("settings-tab")
-                    .ghost()
-                    .small()
-                    .label("Settings")
-                    .selected(self.settings_visible)
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        this.settings_visible = !this.settings_visible;
-                        this.focus.focus(window);
-                        cx.notify();
-                    })),
             );
         #[cfg(feature = "dev-build")]
         let bar = bar.child(
@@ -1113,7 +1104,8 @@ pub fn run(initial_path: Option<PathBuf>) {
                         viewer.focus.focus(window);
                         viewer.watch_folder(cx);
                     });
-                    cx.new(|cx| Root::new(viewer, window, cx))
+                    let view = cx.new(|_| ViewerWindow { viewer });
+                    cx.new(|cx| Root::new(view, window, cx))
                 },
             ) {
                 tracing::error!(%error, "Cannot open application window");
