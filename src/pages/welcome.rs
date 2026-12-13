@@ -1,7 +1,7 @@
 use crate::app::Viewer;
 use gpui::{prelude::*, *};
-use gpui_component::ActiveTheme;
 use gpui_component::button::{Button, ButtonCustomVariant, ButtonVariants};
+use gpui_component::{ActiveTheme, Disableable};
 use std::path::Path;
 
 fn file_badge(path: &Path) -> impl IntoElement {
@@ -44,20 +44,33 @@ impl Viewer {
                     .items_center()
                     .justify_between()
                     .mb_1()
-                    .child(div().font_weight(FontWeight::SEMIBOLD).child("Recent"))
+                    .child(
+                        div()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child("Recent documents"),
+                    )
                     .child(
                         Button::new("clear-history")
                             .ghost()
                             .label("Clear history")
+                            .disabled(self.history.entries.is_empty())
                             .on_click(cx.listener(|this, _, _, cx| {
                                 if let Err(error) = this.history.clear() {
-                                    this.status = format!("{error:#}");
+                                    this.show_notice(format!("{error:#}"), cx);
                                 }
-                                this.recent_files_visible = false;
                                 cx.notify();
                             })),
                     ),
-            );
+            )
+            .when(self.history.entries.is_empty(), |list| {
+                list.child(
+                    div()
+                        .py_2()
+                        .text_sm()
+                        .text_color(cx.theme().muted_foreground)
+                        .child("No recent documents."),
+                )
+            });
         for (index, recent) in self
             .history
             .entries
@@ -132,7 +145,7 @@ impl Viewer {
                             .label("Remove")
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 if let Err(error) = this.history.remove(&remove) {
-                                    this.status = format!("{error:#}");
+                                    this.show_notice(format!("{error:#}"), cx);
                                 }
                                 cx.notify();
                             })),
@@ -194,7 +207,7 @@ impl Viewer {
                     .child(
                         div()
                             .text_color(cx.theme().muted_foreground)
-                            .child("A minimal document viewer."),
+                            .child(concat!("Version ", env!("CARGO_PKG_VERSION"))),
                     )
                     .child(
                         Button::new("welcome-open")
@@ -203,29 +216,12 @@ impl Viewer {
                             .label("Open document")
                             .on_click(cx.listener(|this, _, _, cx| this.open_dialog(cx))),
                     )
-                    .when(!self.history.entries.is_empty(), |view| {
-                        view.child(
-                            Button::new("toggle-recent-files")
-                                .ghost()
-                                .label(if self.recent_files_visible {
-                                    "Hide recent files"
-                                } else {
-                                    "Show recent files"
-                                })
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.recent_files_visible = !this.recent_files_visible;
-                                    cx.notify();
-                                })),
-                        )
-                        .when(self.recent_files_visible, |view| {
-                            view.child(
-                                div()
-                                    .mt_3()
-                                    .w_full()
-                                    .child(self.recent_files(content_width, cx)),
-                            )
-                        })
-                    }),
+                    .child(
+                        div()
+                            .mt_3()
+                            .w_full()
+                            .child(self.recent_files(content_width, cx)),
+                    ),
             )
             .into_any_element()
     }

@@ -9,6 +9,7 @@ pub enum Format {
     Word,
     Excel,
     Csv,
+    PlainText,
 }
 
 #[derive(Clone, Debug)]
@@ -148,6 +149,7 @@ pub fn detect(path: &Path) -> Result<Format> {
             Ok(Format::Excel)
         }
         "csv" => Ok(Format::Csv),
+        "txt" | "md" | "markdown" => Ok(Format::PlainText),
         _ => bail!("Unsupported format. Open a PDF, DOC, DOCX, XLS, XLSX or CSV file."),
     }
 }

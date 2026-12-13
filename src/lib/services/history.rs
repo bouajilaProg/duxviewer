@@ -82,19 +82,34 @@ impl History {
         self.save()
     }
     pub fn save(&self) -> Result<()> {
+        self.save_entries(&self.entries)
+    }
+
+    fn save_entries(&self, entries: &[RecentFile]) -> Result<()> {
         let parent = self.path.parent().context("Invalid history path")?;
         std::fs::create_dir_all(parent)?;
-        let temp = self.path.with_extension("json.tmp");
-        std::fs::write(&temp, serde_json::to_vec_pretty(&self.entries)?)?;
-        std::fs::rename(temp, &self.path).context("Cannot persist history")
+        let mut temp = tempfile::NamedTempFile::new_in(parent)?;
+        serde_json::to_writer_pretty(&mut temp, entries)?;
+        temp.persist(&self.path).context("Cannot persist history")?;
+        Ok(())
     }
+
     pub fn remove(&mut self, path: &Path) -> Result<()> {
-        self.entries.retain(|entry| entry.path != path);
-        self.save()
+        let entries: Vec<_> = self
+            .entries
+            .iter()
+            .filter(|entry| entry.path != path)
+            .cloned()
+            .collect();
+        self.save_entries(&entries)?;
+        self.entries = entries;
+        Ok(())
     }
+
     pub fn clear(&mut self) -> Result<()> {
+        self.save_entries(&[])?;
         self.entries.clear();
-        self.save()
+        Ok(())
     }
 }
 

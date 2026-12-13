@@ -1,11 +1,12 @@
-use super::Viewer;
-use crate::core::document::{Cell, SearchRect};
+use super::{Viewer, shortcuts, toolbar_icon_button};
+use crate::core::document::{Cell, Format, SearchRect};
 use gpui::{prelude::*, *};
 use gpui_component::ActiveTheme;
 use gpui_component::{
-    Disableable,
+    Icon, Sizable,
     button::{Button, ButtonVariants},
     input::{Input, InputState},
+    tooltip::Tooltip,
 };
 use std::sync::{
     Arc,
@@ -93,149 +94,195 @@ pub struct SearchHit {
     pub rectangles: Vec<SearchRect>,
 }
 
+#[derive(Clone, Copy)]
+enum EmptySearchResult {
+    NoMatches,
+    NoSearchableText,
+}
+
+impl EmptySearchResult {
+    fn message(self) -> (&'static str, &'static str) {
+        match self {
+            Self::NoMatches => ("No matches", "No matching text found."),
+            Self::NoSearchableText => {
+                ("No text layer", "No searchable text was found in this PDF.")
+            }
+        }
+    }
+}
+
 pub struct SearchUi {
     pub query: Entity<InputState>,
     pub hits: Vec<SearchHit>,
     pub cursor: usize,
     pub busy: bool,
     pub epoch: Arc<AtomicU64>,
-    pub page_text: Option<String>,
-    pub term: String,
-    pub completed: bool,
+    empty: Option<EmptySearchResult>,
 }
 impl SearchUi {
     pub fn new(window: &mut Window, cx: &mut Context<Viewer>) -> Self {
         Self {
-            query: cx.new(|cx| InputState::new(window, cx).placeholder("Find text")),
+            query: cx.new(|cx| InputState::new(window, cx).placeholder("Find…")),
             hits: Vec::new(),
             cursor: 0,
             busy: false,
             epoch: Arc::new(AtomicU64::new(0)),
-            page_text: None,
-            term: String::new(),
-            completed: false,
+            empty: None,
         }
     }
     pub fn cancel(&mut self) {
         self.epoch.fetch_add(1, Ordering::Relaxed);
         self.busy = false;
         self.hits.clear();
-        self.page_text = None;
-        self.term.clear();
-        self.completed = false;
+        self.empty = None;
     }
 }
 impl Viewer {
-    pub fn search_bar(&self, cx: &mut Context<Self>) -> AnyElement {
-        div()
-            .flex()
-            .flex_wrap()
-            .items_center()
-            .gap_2()
-            .px(px(16.))
-            .py(px(8.))
+    pub(super) fn has_searchable_document(&self) -> bool {
+        !self.pages.is_empty() || !self.sheets.is_empty()
+    }
+
+    pub(super) fn open_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.has_searchable_document() {
+            return;
+        }
+        self.search
+            .query
+            .update(cx, |input, cx| input.focus(window, cx));
+        cx.notify();
+    }
+
+    pub(super) fn clear_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.search.cancel();
+        if !self.search.query.read(cx).value().is_empty() {
+            self.search
+                .query
+                .update(cx, |input, cx| input.set_value("", window, cx));
+        }
+        self.focus.focus(window);
+        cx.notify();
+    }
+
+    pub(super) fn search_controls(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
+        let count = self.search.hits.len();
+        let has_query = !self.search.query.read(cx).value().is_empty();
+        let compact = window.viewport_size().width < px(900.);
+        let match_tooltip = |id, action: &str| {
+            shortcuts::label_for(&self.preferences.shortcuts, id)
+                .map_or_else(|| action.to_owned(), |key| format!("{action} ({key})"))
+        };
+        let badge = if self.search.busy {
+            Some(("Searching…".to_owned(), None))
+        } else if count > 0 {
+            Some((
+                format!("{}/{}", self.search.cursor + 1, count),
+                self.search
+                    .hits
+                    .get(self.search.cursor)
+                    .map(|hit| hit.preview.clone()),
+            ))
+        } else if let Some(empty) = self.search.empty {
+            let (label, message) = empty.message();
+            Some((label.to_owned(), Some(message.to_owned())))
+        } else {
+            shortcuts::label_for(&self.preferences.shortcuts, "find")
+                .map(|label| (label.clone(), Some(format!("Focus Find ({label})"))))
+        };
+        let theme = cx.theme();
+        let suffix = div()
             .flex_none()
-            .bg(cx.theme().muted)
-            .border_b_1()
-            .border_color(cx.theme().border)
-            .child("Find text")
-            .child(
-                div()
-                    .flex_1()
-                    .min_w(px(100.))
-                    .max_w(px(220.))
-                    .child(Input::new(&self.search.query)),
-            )
-            .child(
-                Button::new("find")
-                    .label(if self.search.busy {
-                        "Searching…"
-                    } else {
-                        "Find"
-                    })
-                    .on_click(cx.listener(|this, _, _, cx| this.start_search(cx))),
-            )
-            .child(
-                Button::new("previous-result")
-                    .ghost()
-                    .label("‹")
-                    .tooltip("Previous result")
-                    .disabled(self.search.hits.is_empty())
-                    .on_click(cx.listener(|this, _, _, cx| this.search_result(-1, cx))),
-            )
-            .child(
-                Button::new("next-result")
-                    .ghost()
-                    .label("›")
-                    .tooltip("Next result")
-                    .disabled(self.search.hits.is_empty())
-                    .on_click(cx.listener(|this, _, _, cx| this.search_result(1, cx))),
-            )
-            .when(!self.pages.is_empty(), |d| {
-                d.child(
-                    Button::new("page-text")
-                        .label("Page text")
-                        .on_click(cx.listener(|this, _, _, cx| this.show_page_text(cx))),
-                )
-            })
-            .child(if self.search.completed && self.search.hits.is_empty() {
-                "No matches".into()
-            } else if self.search.hits.is_empty() {
-                String::new()
-            } else {
-                format!(
-                    "{} / {} matching {} (limit 1000)",
-                    self.search.cursor + 1,
-                    self.search.hits.len(),
-                    if self.pages.is_empty() {
-                        "cells"
-                    } else {
-                        "pages"
-                    }
-                )
-            })
-            .when_some(self.search.hits.get(self.search.cursor), |bar, hit| {
-                let highlights = match_ranges(&hit.preview, &self.search.term)
-                    .into_iter()
-                    .map(|range| {
-                        (
-                            range,
-                            HighlightStyle {
-                                background_color: Some(cx.theme().warning),
-                                color: Some(cx.theme().warning_foreground),
-                                ..Default::default()
-                            },
-                        )
-                    });
-                bar.child(
+            .flex()
+            .items_center()
+            .gap(px(2.))
+            .when_some(badge, |suffix, (label, explanation)| {
+                suffix.child(
                     div()
-                        .w_full()
-                        .min_w_0()
-                        .text_size(px(13.))
-                        .child(StyledText::new(hit.preview.clone()).with_highlights(highlights)),
+                        .id("find-status")
+                        .flex_none()
+                        .max_w(px(if compact { 72. } else { 88. }))
+                        .truncate()
+                        .px_1()
+                        .text_size(px(11.))
+                        .text_color(theme.muted_foreground)
+                        .when_some(explanation, |badge, explanation| {
+                            badge.tooltip(move |window, cx| {
+                                Tooltip::new(explanation.clone()).build(window, cx)
+                            })
+                        })
+                        .child(label),
                 )
             })
+            .when(count > 0, |suffix| {
+                suffix
+                    .child(
+                        toolbar_icon_button(
+                            "previous-result",
+                            "icons/arrow-left.svg",
+                            match_tooltip("previous_result", "Previous match"),
+                        )
+                        .size(px(20.))
+                        .on_click(cx.listener(|this, _, _, cx| this.search_result(-1, cx))),
+                    )
+                    .child(
+                        toolbar_icon_button(
+                            "next-result",
+                            "icons/arrow-right.svg",
+                            match_tooltip("next_result", "Next match"),
+                        )
+                        .size(px(20.))
+                        .on_click(cx.listener(|this, _, _, cx| this.search_result(1, cx))),
+                    )
+            })
+            .when(has_query, |suffix| {
+                suffix.child(
+                    Button::new("clear-find")
+                        .ghost()
+                        .small()
+                        .size(px(18.))
+                        .p_0()
+                        .label("×")
+                        .tooltip("Clear search (Esc)")
+                        .on_click(cx.listener(|this, _, window, cx| this.clear_search(window, cx))),
+                )
+            });
+        let width = match (compact, has_query) {
+            (true, true) => 174.,
+            (true, false) => 136.,
+            (false, true) => 212.,
+            (false, false) => 176.,
+        };
+        Input::new(&self.search.query)
+            .small()
+            .w(px(width))
+            .h(px(28.))
+            .prefix(
+                Icon::empty()
+                    .path("icons/search.svg")
+                    .size(px(14.))
+                    .text_color(theme.muted_foreground),
+            )
+            .suffix(suffix)
             .into_any_element()
     }
     pub fn start_search(&mut self, cx: &mut Context<Self>) {
         let query = self.search.query.read(cx).value().to_lowercase();
         if query.trim().is_empty() {
-            self.status = "Enter text to find.".into();
-            cx.notify();
+            self.show_notice("Enter text to find.", cx);
             return;
         }
         let Some(document) = self.document.clone() else {
             return;
         };
         self.search.cancel();
-        self.search.term = query.clone();
         self.search.busy = true;
         let epoch = self.search.epoch.clone();
         let ticket = epoch.load(Ordering::Relaxed);
         let pages = self.pages.len();
+        let is_pdf = self.format == Some(Format::Pdf);
         let sheet = self.sheets.get(self.active_sheet).cloned();
         let worker = cx.background_executor().spawn(async move {
             let mut hits = Vec::new();
+            let mut has_page_text = false;
             for page in 0..pages {
                 if epoch.load(Ordering::Relaxed) != ticket {
                     break;
@@ -244,6 +291,7 @@ impl Viewer {
                     .lock()
                     .map_err(|_| anyhow::anyhow!("Document worker failed"))?
                     .text(page)?;
+                has_page_text |= !text.trim().is_empty();
                 let rectangles = document
                     .lock()
                     .map_err(|_| anyhow::anyhow!("Document worker failed"))?
@@ -294,18 +342,36 @@ impl Viewer {
                     }
                 }
             }
-            anyhow::Ok(hits)
+            let empty = if is_pdf && !has_page_text {
+                EmptySearchResult::NoSearchableText
+            } else {
+                EmptySearchResult::NoMatches
+            };
+            anyhow::Ok((hits, empty))
         });
         cx.spawn(async move |this, cx| {
             let result = worker.await;
             let _ = this.update(cx, |this, cx| {
-                if this.search.epoch.load(Ordering::Relaxed) != ticket { return; }
+                if this.search.epoch.load(Ordering::Relaxed) != ticket {
+                    return;
+                }
                 this.search.busy = false;
-                this.search.completed = result.is_ok();
-                match result { Ok(hits) => { this.search.hits = hits; this.search.cursor = 0; if this.search.hits.is_empty() { this.status = "No matching text. Scanned PDFs require OCR, which is not included.".into(); } else { this.search_result(0, cx); } }, Err(error) => this.status = format!("Search failed: {error:#}") }
+                match result {
+                    Ok((hits, empty)) => {
+                        this.search.hits = hits;
+                        this.search.cursor = 0;
+                        if this.search.hits.is_empty() {
+                            this.search.empty = Some(empty);
+                        } else {
+                            this.search_result(0, cx);
+                        }
+                    }
+                    Err(error) => this.show_notice(format!("Search failed: {error:#}"), cx),
+                }
                 cx.notify();
             });
-        }).detach();
+        })
+        .detach();
         cx.notify();
     }
     pub fn search_result(&mut self, delta: isize, cx: &mut Context<Self>) {
@@ -318,7 +384,6 @@ impl Viewer {
         let hit = self.search.hits[self.search.cursor].clone();
         if let Some(page) = hit.page {
             self.page = page;
-            self.search.page_text = None;
             self.page_list.scroll_to(ListOffset {
                 item_ix: page,
                 offset_in_item: px(hit
@@ -339,33 +404,6 @@ impl Viewer {
                 .scroll_to_item(cell.row, ScrollStrategy::Center);
             self.select_cell(cell, false);
         }
-        self.status = hit.preview.clone();
-        cx.notify();
-    }
-    pub fn show_page_text(&mut self, cx: &mut Context<Self>) {
-        if self.search.page_text.take().is_some() {
-            cx.notify();
-            return;
-        }
-        let Some(document) = self.document.clone() else {
-            return;
-        };
-        let generation = self.generation;
-        let page = self.page;
-        self.status = "Extracting page text…".into();
-        let worker = cx.background_executor().spawn(async move {
-            document
-                .lock()
-                .map_err(|_| anyhow::anyhow!("Document worker failed"))?
-                .text(page)
-        });
-        cx.spawn(async move |this, cx| {
-            let result = worker.await;
-            let _ = this.update(cx, |this, cx| {
-                if this.generation != generation || this.page != page { return; }
-                match result { Ok(text) => { this.search.page_text = Some(text); this.status = "Select page text below, or toggle Page text to return to the rendered document.".into(); }, Err(error) => this.status = format!("Text extraction failed: {error:#}") } cx.notify();
-            });
-        }).detach();
         cx.notify();
     }
 }

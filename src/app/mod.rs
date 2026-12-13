@@ -5,21 +5,65 @@ use crate::core::services::{history::History, paths::AppPaths};
 use gpui::{prelude::*, *};
 use gpui_component::input::{Input, InputState};
 use gpui_component::menu::{DropdownMenu, PopupMenuItem};
-use gpui_component::{ActiveTheme, Root};
+use gpui_component::notification::Notification;
+use gpui_component::scroll::ScrollableElement;
+use gpui_component::text::TextView;
+use gpui_component::{ActiveTheme, Root, WindowExt};
 use gpui_component::{
-    Disableable, Selectable, Sizable,
+    Disableable, Icon, Selectable, Sizable,
     button::{Button, ButtonVariants},
 };
 use std::sync::{Arc, Mutex};
 pub mod branding;
 mod search;
 mod settings;
+mod shortcuts;
 mod theme;
 use search::SearchUi;
+use settings::Preferences;
 use std::{borrow::Cow, path::PathBuf};
 use theme::{BUNDLED_THEMES, BundledTheme};
 
 struct Assets;
+struct DocumentNotice;
+const APP_ASSETS: &[(&str, &[u8])] = &[
+    ("duck.svg", include_bytes!("../../assets/duck.svg")),
+    (
+        "icons/arrow-left.svg",
+        include_bytes!("../../assets/icons/arrow-left.svg"),
+    ),
+    (
+        "icons/arrow-right.svg",
+        include_bytes!("../../assets/icons/arrow-right.svg"),
+    ),
+    (
+        "icons/fit-width.svg",
+        include_bytes!("../../assets/icons/fit-width.svg"),
+    ),
+    (
+        "icons/fit-page.svg",
+        include_bytes!("../../assets/icons/fit-page.svg"),
+    ),
+    (
+        "icons/search.svg",
+        include_bytes!("../../assets/icons/search.svg"),
+    ),
+];
+
+fn toolbar_icon_button(
+    id: &'static str,
+    icon: &'static str,
+    tooltip: impl Into<SharedString>,
+) -> Button {
+    Button::new(id)
+        .ghost()
+        .small()
+        .size(px(28.))
+        .p_0()
+        .tooltip(tooltip)
+        .child(Icon::empty().path(icon).size(px(18.)))
+}
+
 actions!(
     duxviewer,
     [
@@ -29,6 +73,8 @@ actions!(
         Home,
         PreviousPage,
         NextPage,
+        ScrollUp,
+        ScrollDown,
         ZoomIn,
         ZoomOut,
         CopySelection,
@@ -57,13 +103,16 @@ actions!(
 );
 impl AssetSource for Assets {
     fn load(&self, path: &str) -> anyhow::Result<Option<Cow<'static, [u8]>>> {
-        Ok(match path {
-            "duck.svg" => Some(Cow::Borrowed(include_bytes!("../../assets/duck.svg"))),
-            _ => None,
-        })
+        Ok(APP_ASSETS
+            .iter()
+            .find_map(|&(name, bytes)| (name == path).then_some(Cow::Borrowed(bytes))))
     }
-    fn list(&self, _: &str) -> anyhow::Result<Vec<SharedString>> {
-        Ok(vec!["duck.svg".into()])
+    fn list(&self, prefix: &str) -> anyhow::Result<Vec<SharedString>> {
+        Ok(APP_ASSETS
+            .iter()
+            .filter(|(name, _)| name.starts_with(prefix))
+            .map(|&(name, _)| name.into())
+            .collect())
     }
 }
 
@@ -71,7 +120,7 @@ pub struct Viewer {
     pub history: History,
     pub paths: AppPaths,
     pub current: Option<PathBuf>,
-    pub status: String,
+    window: AnyWindowHandle,
     pub document: Option<Arc<Mutex<OpenedDocument>>>,
     pub pages: Vec<PageSize>,
     pub sheets: Vec<Sheet>,
@@ -79,6 +128,9 @@ pub struct Viewer {
     pub loading: bool,
     pub generation: u64,
     load_task: Option<Task<()>>,
+    neighbor_task: Option<Task<()>>,
+    text_preview: Option<SharedString>,
+    text_scroll: ScrollHandle,
     folder_watch: Option<Task<()>>,
     pub files: Vec<PathBuf>,
     pub focus: FocusHandle,
@@ -111,20 +163,19 @@ pub struct Viewer {
     pub text_pending: std::collections::HashSet<usize>,
     pub text_errors: std::collections::HashMap<usize, String>,
     pub search: SearchUi,
-    pub search_visible: bool,
-    pub recent_files_visible: bool,
     pub sheet_options_visible: bool,
-    settings_visible: bool,
-    arrow_page_navigation: bool,
+    preferences: Preferences,
 }
 impl Viewer {
-    fn new(paths: AppPaths, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    fn new(
+        paths: AppPaths,
+        preferences: Preferences,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let viewer = Self {
-            search_visible: false,
-            recent_files_visible: false,
             sheet_options_visible: false,
-            settings_visible: false,
-            arrow_page_navigation: settings::load_arrow_page_navigation(&paths.config),
+            preferences,
             history: History::load(&paths.state),
             paths,
             current: None,
@@ -135,6 +186,9 @@ impl Viewer {
             loading: false,
             generation: 0,
             load_task: None,
+            neighbor_task: None,
+            text_preview: None,
+            text_scroll: ScrollHandle::new(),
             folder_watch: None,
             files: Vec::new(),
             focus: cx.focus_handle(),
@@ -167,7 +221,7 @@ impl Viewer {
             text_pending: Default::default(),
             text_errors: Default::default(),
             search: SearchUi::new(window, cx),
-            status: "Read only · files stay on this computer".into(),
+            window: window.window_handle(),
         };
         cx.subscribe(
             &viewer.search.query,
@@ -208,7 +262,6 @@ impl Viewer {
             .filter(|p| *p < self.pages.len())
         {
             self.page = page;
-            self.search.page_text = None;
             self.page_list.scroll_to(ListOffset {
                 item_ix: page,
                 offset_in_item: px(0.),
@@ -216,49 +269,80 @@ impl Viewer {
             cx.notify();
         }
     }
+    fn scroll_document(&mut self, distance: Pixels, cx: &mut Context<Self>) {
+        if self.loading {
+            return;
+        }
+        if self.text_preview.is_some() {
+            let offset = self.text_scroll.offset();
+            let y = (offset.y - distance)
+                .min(px(0.))
+                .max(-self.text_scroll.max_offset().height);
+            self.text_scroll.set_offset(point(offset.x, y));
+        } else if !self.pages.is_empty() {
+            let offset = self.page_list.scroll_px_offset_for_scrollbar();
+            let y = (offset.y - distance).min(px(0.));
+            self.page_list.set_offset_from_scrollbar(point(offset.x, y));
+            self.page = self
+                .page_list
+                .logical_scroll_top()
+                .item_ix
+                .min(self.pages.len() - 1);
+        }
+        cx.notify();
+    }
     pub fn zoom_by(&mut self, factor: f32, cx: &mut Context<Self>) {
+        self.set_zoom(self.zoom * factor, cx);
+    }
+    fn set_zoom(&mut self, zoom: f32, cx: &mut Context<Self>) {
         self.fit = 0;
-        self.zoom = (self.zoom * factor).clamp(0.25, 3.0);
+        self.zoom = zoom.clamp(0.25, 3.0);
+        cx.notify();
+    }
+    fn set_fit(&mut self, fit: u8, cx: &mut Context<Self>) {
+        self.fit = fit;
         cx.notify();
     }
     fn jump_page(&mut self, cx: &mut Context<Self>) {
         match self.page_input.read(cx).value().trim().parse::<usize>() {
             Ok(page) if page > 0 && page <= self.pages.len() => {
                 self.page = page - 1;
-                self.search.page_text = None;
                 self.page_list.scroll_to(ListOffset {
                     item_ix: self.page,
                     offset_in_item: px(0.),
                 });
             }
-            _ => self.status = format!("Enter a page from 1 to {}", self.pages.len()),
+            _ => self.show_notice(format!("Enter a page from 1 to {}.", self.pages.len()), cx),
         }
         cx.notify();
     }
-    fn reading_controls(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+    fn page_and_zoom_controls(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         if self.page_input_page != Some(self.page) {
             self.page_input.update(cx, |input, cx| {
                 input.set_value((self.page + 1).to_string(), window, cx);
             });
             self.page_input_page = Some(self.page);
         }
+        let viewer = cx.entity().downgrade();
+        let zoom_focus = self.focus.clone();
+        let zoom_label = match self.fit {
+            1 => "Fit width".to_owned(),
+            2 => "Fit page".to_owned(),
+            _ => format!("{:.0}%", self.zoom * 100.),
+        };
+        let compact = window.viewport_size().width < px(900.);
+
         div()
             .flex()
-            .flex_wrap()
             .items_center()
             .flex_none()
-            .gap(px(6.))
-            .px(px(16.))
-            .py(px(8.))
-            .bg(cx.theme().muted)
-            .border_b_1()
-            .border_color(cx.theme().border)
+            .gap(px(if compact { 3. } else { 6. }))
             .child(
-                Button::new("previous-page")
-                    .ghost()
-                    .small()
-                    .label("‹")
-                    .tooltip("Previous page")
+                toolbar_icon_button("previous-page", "icons/arrow-left.svg", "Previous page")
                     .disabled(self.page == 0)
                     .on_click(cx.listener(|this, _, _, cx| this.move_page(-1, cx))),
             )
@@ -266,59 +350,88 @@ impl Viewer {
                 div()
                     .flex()
                     .items_center()
-                    .gap(px(6.))
-                    .child("Page")
-                    .child(div().w(px(56.)).child(Input::new(&self.page_input).small()))
-                    .child(format!("/ {}", self.pages.len())),
+                    .h(px(28.))
+                    .pr_2()
+                    .rounded(cx.theme().radius)
+                    .bg(cx.theme().secondary)
+                    .child(
+                        div().w(px(if compact { 40. } else { 48. })).child(
+                            Input::new(&self.page_input)
+                                .small()
+                                .bg(cx.theme().secondary),
+                        ),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(13.))
+                            .child(format!("/ {}", self.pages.len())),
+                    ),
             )
             .child(
-                Button::new("next-page")
-                    .ghost()
-                    .small()
-                    .label("›")
-                    .tooltip("Next page")
+                toolbar_icon_button("next-page", "icons/arrow-right.svg", "Next page")
                     .disabled(self.page + 1 >= self.pages.len())
                     .on_click(cx.listener(|this, _, _, cx| this.move_page(1, cx))),
             )
+            .child(div().w(px(1.)).h(px(18.)).bg(cx.theme().border))
             .child(
                 Button::new("zoom-out")
                     .ghost()
                     .small()
+                    .w(px(28.))
+                    .px_0()
                     .label("−")
                     .tooltip("Zoom out")
                     .on_click(cx.listener(|this, _, _, cx| this.zoom_by(1. / 1.25, cx))),
             )
             .child(
+                Button::new("zoom-level")
+                    .small()
+                    .compact()
+                    .w(px(if compact { 76. } else { 84. }))
+                    .label(format!("{zoom_label} ▾"))
+                    .tooltip("Zoom level")
+                    .dropdown_menu(move |menu, _, _| {
+                        let mut menu = menu.action_context(zoom_focus.clone());
+                        for percent in [25, 50, 75, 100, 125, 150, 200, 300] {
+                            let viewer = viewer.clone();
+                            menu = menu.item(PopupMenuItem::new(format!("{percent}%")).on_click(
+                                move |_, window, cx| {
+                                    let _ = viewer.update(cx, |this, cx| {
+                                        this.focus.focus(window);
+                                        this.set_zoom(percent as f32 / 100., cx);
+                                    });
+                                },
+                            ));
+                        }
+                        menu
+                    }),
+            )
+            .child(
                 Button::new("zoom-in")
                     .ghost()
                     .small()
+                    .w(px(28.))
+                    .px_0()
                     .label("+")
                     .tooltip("Zoom in")
                     .on_click(cx.listener(|this, _, _, cx| this.zoom_by(1.25, cx))),
             )
             .child(
-                Button::new("fit-width")
-                    .ghost()
-                    .small()
-                    .label("Fit width")
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.fit = 1;
-                        cx.notify();
-                    })),
+                toolbar_icon_button("fit-width", "icons/fit-width.svg", "Fit width")
+                    .selected(self.fit == 1)
+                    .on_click(cx.listener(|this, _, _, cx| this.set_fit(1, cx))),
             )
             .child(
-                Button::new("fit-page")
-                    .ghost()
-                    .small()
-                    .label("Fit page")
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.fit = 2;
-                        cx.notify();
-                    })),
+                toolbar_icon_button("fit-page", "icons/fit-page.svg", "Fit page")
+                    .selected(self.fit == 2)
+                    .on_click(cx.listener(|this, _, _, cx| this.set_fit(2, cx))),
             )
             .into_any_element()
     }
     fn neighbor(&mut self, direction: isize, cx: &mut Context<Self>) {
+        if self.loading || self.neighbor_task.is_some() {
+            return;
+        }
         let Some(path) = self.current.clone() else {
             return;
         };
@@ -326,13 +439,20 @@ impl Viewer {
         let worker = cx
             .background_executor()
             .spawn(async move { folder::neighbor(&path, direction) });
-        cx.spawn(async move |this, cx| {
+        self.neighbor_task = Some(cx.spawn(async move |this, cx| {
             let result = worker.await;
             let _ = this.update(cx, |this, cx| {
-                if this.generation != generation { return; }
-                match result { Ok(Some(path)) => this.open_path(path, cx), Ok(None) => { this.status = "No neighboring file. The folder may have changed; reopen the document to refresh.".into(); cx.notify(); }, Err(error) => { this.status = format!("{error:#}"); cx.notify(); } }
+                this.neighbor_task = None;
+                if this.generation != generation {
+                    return;
+                }
+                match result {
+                    Ok(Some(path)) => this.open_path(path, cx),
+                    Ok(None) => {}
+                    Err(error) => this.show_document_error(format!("{error:#}"), cx),
+                }
             });
-        }).detach();
+        }));
     }
     fn watch_folder(&mut self, cx: &mut Context<Self>) {
         self.folder_watch = Some(cx.spawn(async move |this, cx| {
@@ -367,8 +487,6 @@ impl Viewer {
         }));
     }
     pub(crate) fn home(&mut self, cx: &mut Context<Self>) {
-        self.recent_files_visible = false;
-        self.settings_visible = false;
         self.clear_document_selection();
         self.save_position();
         self.search.cancel();
@@ -380,10 +498,11 @@ impl Viewer {
         }
         self.generation += 1;
         self.load_task = None;
+        self.neighbor_task = None;
+        self.text_preview = None;
         self.loading = false;
         self.current = None;
         self.document = None;
-        self.status = "Read only".into();
         cx.notify();
     }
     pub fn open_dialog(&mut self, cx: &mut Context<Self>) {
@@ -401,8 +520,7 @@ impl Viewer {
             }
             Ok(Err(error)) => {
                 let _ = this.update(cx, |this, cx| {
-                    this.status = format!("Cannot open file picker: {error}");
-                    cx.notify();
+                    this.show_notice(format!("Cannot open file picker: {error}"), cx);
                 });
             }
             _ => {}
@@ -413,38 +531,15 @@ impl Viewer {
         self.load_path(path, None, cx);
     }
     pub fn load_path(&mut self, path: PathBuf, delimiter: Option<u8>, cx: &mut Context<Self>) {
-        self.recent_files_visible = false;
-        self.settings_visible = false;
-        self.clear_document_selection();
         self.save_position();
-        self.search.cancel();
-        self.generation += 1;
+        self.neighbor_task = None;
         let generation = self.generation;
-        self.page = 0;
-        self.page_input_page = None;
-        self.page_width = 0;
-        self.pending.clear();
-        self.render_errors.clear();
-        self.active_sheet = 0;
-        self.column = 0;
-        self.row = 0;
-        self.grid_rows.clear();
-        self.grid_pending = false;
-        self.grid_error = None;
-        self.loaded_columns = 0..0;
-        self.grid_scroll = UniformListScrollHandle::new();
-        self.selection = None;
-        self.selected_text.clear();
-        for image in self.images.clear() {
-            cx.drop_image(image, None);
-        }
         self.loading = true;
-        self.document = None;
-        self.pages.clear();
-        self.sheets.clear();
-        self.format = None;
-        self.status = "Opening document…".into();
-        self.current = Some(path.clone());
+        let filename = path
+            .file_name()
+            .unwrap_or(path.as_os_str())
+            .to_string_lossy()
+            .into_owned();
         let recent = self.history.entries.clone();
         let worker = cx.background_executor().spawn(async move {
             let started = std::time::Instant::now();
@@ -458,15 +553,51 @@ impl Viewer {
             tracing::info!(elapsed_ms = started.elapsed().as_millis() as u64, format = ?document.format, "Document opened");
             anyhow::Ok((document, path, files, saved))
         });
-        self.load_task = Some(cx.spawn(async move |this, cx| {
-            let result = worker.await;
-            let _ = this.update(cx, |this, cx| {
+        self.load_task =
+            Some(cx.spawn(async move |this, cx| {
+                let result = worker.await;
+                let _ = this.update(cx, |this, cx| {
                 if this.generation != generation {
                     return;
                 }
                 this.loading = false;
                 match result {
                     Ok((document, path, files, saved)) => {
+                        this.clear_document_selection();
+                        this.search.cancel();
+                        this.generation += 1;
+                        this.page = 0;
+                        this.page_input_page = None;
+                        this.page_width = 0;
+                        this.pending.clear();
+                        this.render_errors.clear();
+                        this.active_sheet = 0;
+                        this.column = 0;
+                        this.row = 0;
+                        this.grid_rows.clear();
+                        this.grid_pending = false;
+                        this.grid_error = None;
+                        this.loaded_columns = 0..0;
+                        this.grid_scroll = UniformListScrollHandle::new();
+                        this.selection = None;
+                        this.selected_text.clear();
+                        for image in this.images.clear() {
+                            cx.drop_image(image, None);
+                        }
+                        this.text_scroll = ScrollHandle::new();
+                        this.text_preview = document.plain_text().map(|text| {
+                            if text.contents.is_empty() {
+                                return "This file is empty.".into();
+                            }
+                            let fence = "~".repeat(1 + text.contents.split(|ch| ch != '~')
+                                .map(str::len).max().unwrap_or(0).max(2));
+                            let header = if text.truncated {
+                                "Plain-text preview · first 256 KiB\n\n"
+                            } else {
+                                ""
+                            };
+                            format!("{header}{fence}\n{}\n{fence}", text.contents).into()
+                        });
                         this.files = files;
                         this.pages = document.pages();
                         this.sheets = document.sheets();
@@ -495,7 +626,6 @@ impl Viewer {
                                 cx.notify();
                             },
                         ));
-                        this.status = "Read only".into();
                         if let Err(error) = this.history.touch(&path) {
                             tracing::warn!(%error, "History could not be saved");
                         }
@@ -503,60 +633,55 @@ impl Viewer {
                         this.document = Some(Arc::new(Mutex::new(document)));
                     }
                     Err(error) => {
-                        this.status = format!(
-                            "Cannot open document: {error:#}. Choose another file or retry."
+                        this.show_document_error(
+                            format!("Cannot open {filename}: {error}."),
+                            cx,
                         );
-                        tracing::warn!(%error, "Cannot open document");
+                        tracing::warn!(error = %format_args!("{error:#}"), "Cannot open document");
                     }
                 }
                 cx.notify();
             });
-        }));
+            }));
         cx.notify();
     }
 }
 impl Render for Viewer {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        div()
+        let content = div()
             .size_full()
             .bg(cx.theme().background)
             .text_color(cx.theme().foreground)
             .id("viewer")
-            .key_context(if self.settings_visible || self.pages.is_empty() {
-                "DuxViewer"
-            } else if self.arrow_page_navigation {
-                "DuxViewer PaginatedDocument ArrowPageNavigation"
+            .key_context(if !self.pages.is_empty() {
+                "DuxViewer PaginatedDocument ScrollableDocument"
+            } else if self.text_preview.is_some() {
+                "DuxViewer ScrollableDocument"
+            } else if !self.sheets.is_empty() {
+                "DuxViewer Spreadsheet"
             } else {
-                "DuxViewer PaginatedDocument"
+                "DuxViewer"
             })
             .track_focus(&self.focus)
             .on_action(cx.listener(|this, _: &Open, _, cx| this.open_dialog(cx)))
             .on_action(cx.listener(|this, _: &PreviousFile, _, cx| this.neighbor(-1, cx)))
             .on_action(cx.listener(|this, _: &NextFile, _, cx| this.neighbor(1, cx)))
             .on_action(cx.listener(|this, _: &Home, _, cx| this.home(cx)))
-            .on_action(cx.listener(|this, _: &FitWidth, _, cx| {
-                this.fit = 1;
-                cx.notify();
-            }))
-            .on_action(cx.listener(|this, _: &FitPage, _, cx| {
-                this.fit = 2;
-                cx.notify();
-            }))
+            .on_action(cx.listener(|this, _: &FitWidth, _, cx| this.set_fit(1, cx)))
+            .on_action(cx.listener(|this, _: &FitPage, _, cx| this.set_fit(2, cx)))
             .on_action(cx.listener(|this, _: &CopyFilePath, _, cx| {
                 if let Some(path) = &this.current {
                     cx.write_to_clipboard(ClipboardItem::new_string(
                         path.to_string_lossy().into_owned(),
                     ));
-                    this.status = "Document path copied".into();
-                    cx.notify();
+                    this.show_notice("Document path copied", cx);
                 }
             }))
             .on_action(cx.listener(|this, _: &CopyLogPath, _, cx| {
                 cx.write_to_clipboard(ClipboardItem::new_string(
                     this.paths.logs.to_string_lossy().into_owned(),
                 ));
-                this.status = "Log directory path copied".into();
-                cx.notify();
+                this.show_notice("Log directory path copied", cx);
             }))
             .on_action(cx.listener(|this, _: &OpenLogs, _, cx| this.open_logs(cx)))
             .on_action(cx.listener(|_, _: &NextFocus, window, cx| {
@@ -568,37 +693,21 @@ impl Render for Viewer {
                 cx.notify();
             }))
             .on_action(cx.listener(|this, _: &Dismiss, window, cx| {
-                if this.settings_visible {
-                    this.settings_visible = false;
-                    this.focus.focus(window);
-                    cx.notify();
-                    return;
-                }
                 this.document_selection = None;
                 this.selecting_text = false;
-                this.search.cancel();
-                this.search_visible = false;
-                this.focus.focus(window);
-                cx.notify();
+                this.clear_search(window, cx);
             }))
             .on_action(cx.listener(|this, _: &Quit, window, _| {
                 this.save_position();
                 window.remove_window();
             }))
-            .on_action(cx.listener(|this, _: &Find, window, cx| {
-                if this.settings_visible {
-                    return;
-                }
-                this.search_visible = true;
-                this.search
-                    .query
-                    .update(cx, |input, cx| input.focus(window, cx));
-                cx.notify();
-            }))
+            .on_action(cx.listener(|this, _: &Find, window, cx| this.open_search(window, cx)))
             .on_action(cx.listener(|this, _: &NextResult, _, cx| this.search_result(1, cx)))
             .on_action(cx.listener(|this, _: &PreviousResult, _, cx| this.search_result(-1, cx)))
             .on_action(cx.listener(|this, _: &PreviousPage, _, cx| this.move_page(-1, cx)))
             .on_action(cx.listener(|this, _: &NextPage, _, cx| this.move_page(1, cx)))
+            .on_action(cx.listener(|this, _: &ScrollUp, _, cx| this.scroll_document(px(-64.), cx)))
+            .on_action(cx.listener(|this, _: &ScrollDown, _, cx| this.scroll_document(px(64.), cx)))
             .on_action(cx.listener(|this, _: &ZoomIn, _, cx| this.zoom_by(1.25, cx)))
             .on_action(cx.listener(|this, _: &ZoomOut, _, cx| this.zoom_by(0.8, cx)))
             .on_action(cx.listener(|this, _: &CopySelection, _, cx| this.copy_selection(cx)))
@@ -642,16 +751,8 @@ impl Render for Viewer {
                     .flex()
                     .flex_col()
                     .child(self.menu_bar(cx))
-                    .when(
-                        !self.settings_visible && self.current.is_some(),
-                        |content| content.child(self.toolbar(cx)),
-                    )
-                    .when(
-                        !self.settings_visible && self.document.is_some() && self.search_visible,
-                        |d| d.child(self.search_bar(cx)),
-                    )
-                    .when(!self.settings_visible && !self.pages.is_empty(), |this| {
-                        this.child(self.reading_controls(window, cx))
+                    .when(self.current.is_some(), |content| {
+                        content.child(self.toolbar(window, cx))
                     })
                     .child(
                         div()
@@ -660,36 +761,29 @@ impl Render for Viewer {
                             .min_w_0()
                             .w_full()
                             .overflow_hidden()
-                            .child(if self.settings_visible {
-                                self.settings_panel(cx)
-                            } else if self.loading {
+                            .child(if self.loading {
                                 div()
                     .p_8()
                     .child("Opening document… You can open another file while this finishes.")
                     .into_any_element()
-                            } else if let Some(text) = self.search.page_text.clone() {
-                                let html = format!(
-                                    "<p>{}</p>",
-                                    text.replace('&', "&amp;")
-                                        .replace('<', "&lt;")
-                                        .replace('>', "&gt;")
-                                        .replace('\n', "<br>")
-                                );
+                            } else if let Some(text) = self.text_preview.clone() {
                                 div()
-                                    .id("page-text-pane")
+                                    .id(("plain-text-scroll", self.generation))
                                     .size_full()
                                     .overflow_y_scroll()
-                                    .p_8()
-                                    .bg(cx.theme().background)
+                                    .track_scroll(&self.text_scroll)
+                                    .p_4()
                                     .child(
-                                        gpui_component::text::TextView::html(
-                                            "extracted-text",
-                                            html,
+                                        TextView::markdown(
+                                            ("plain-text", self.generation),
+                                            text,
                                             window,
                                             cx,
                                         )
-                                        .selectable(true),
+                                        .selectable(true)
+                                        .h_auto(),
                                     )
+                                    .vertical_scrollbar(&self.text_scroll)
                                     .into_any_element()
                             } else if !self.pages.is_empty() {
                                 self.document_page(window, cx)
@@ -698,70 +792,36 @@ impl Render for Viewer {
                             } else {
                                 self.welcome(window, cx)
                             }),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .flex_wrap()
-                            .items_center()
-                            .gap_2()
-                            .px(px(12.))
-                            .py(px(6.))
-                            .flex_none()
-                            .text_size(px(12.))
-                            .border_t_1()
-                            .border_color(cx.theme().border)
-                            .child(
-                                div()
-                                    .id("status-message")
-                                    .flex_1()
-                                    .min_w_0()
-                                    .max_h(px(100.))
-                                    .overflow_y_scroll()
-                                    .child(self.status.clone()),
-                            )
-                            .child(
-                                Button::new("open-logs")
-                                    .ghost()
-                                    .small()
-                                    .label("Logs folder")
-                                    .on_click(cx.listener(|this, _, _, cx| this.open_logs(cx))),
-                            )
-                            .child(
-                                Button::new("copy-log-path")
-                                    .ghost()
-                                    .small()
-                                    .label("Copy log path")
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        cx.write_to_clipboard(ClipboardItem::new_string(
-                                            this.paths.logs.to_string_lossy().into_owned(),
-                                        ));
-                                        this.status = "Log directory path copied".into();
-                                        cx.notify();
-                                    })),
-                            )
-                            .child(
-                                Button::new("copy-file-path")
-                                    .ghost()
-                                    .small()
-                                    .label("Copy file path")
-                                    .disabled(self.current.is_none())
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        if let Some(path) = &this.current {
-                                            cx.write_to_clipboard(ClipboardItem::new_string(
-                                                path.to_string_lossy().into_owned(),
-                                            ));
-                                            this.status = "Document path copied".into();
-                                            cx.notify();
-                                        }
-                                    })),
-                            ),
                     ),
-            )
+            );
+
+        div()
+            .relative()
+            .size_full()
+            .child(content)
+            .children(Root::render_notification_layer(window, cx))
+            .children(Root::render_dialog_layer(window, cx))
     }
 }
 
 impl Viewer {
+    pub(crate) fn show_notice(&self, message: impl Into<SharedString>, cx: &mut App) {
+        let message = message.into();
+        let handle = self.window;
+        cx.defer(move |cx| {
+            let _ = handle.update(cx, |_, window, cx| window.push_notification(message, cx));
+        });
+    }
+
+    fn show_document_error(&self, message: String, cx: &mut App) {
+        let window = self.window;
+        cx.defer(move |cx| {
+            let _ = window.update(cx, |_, window, cx| {
+                window.push_notification(Notification::error(message).id::<DocumentNotice>(), cx);
+            });
+        });
+    }
+
     pub fn save_position(&mut self) {
         if self.loading || self.document.is_none() {
             return;
@@ -802,9 +862,10 @@ impl Viewer {
         cx.spawn(async move |this, cx| {
             if let Err(error) = worker.await {
                 let _ = this.update(cx, |this, cx| {
-                    this.status =
-                        format!("Cannot open logs folder: {error}. Use Copy log path instead.");
-                    cx.notify();
+                    this.show_notice(
+                        format!("Cannot open logs folder: {error}. Use Copy log path instead."),
+                        cx,
+                    );
                 });
             }
         })
@@ -826,25 +887,42 @@ impl Viewer {
         let theme_viewer = cx.entity().downgrade();
         let help_focus = self.focus.clone();
         let has_file = self.current.is_some();
-        let has_document = !self.settings_visible && self.document.is_some();
-        let has_pages = !self.settings_visible && !self.pages.is_empty();
+        let has_search = self.has_searchable_document();
+        let has_pages = !self.pages.is_empty();
         let bar = div()
             .w_full()
+            .h(px(41.))
             .flex_none()
             .flex()
             .items_center()
             .gap(px(4.))
-            .px(px(12.))
-            .py(px(8.))
+            .px_4()
             .bg(cx.theme().muted)
             .border_b_1()
             .border_color(cx.theme().border)
-            .child(branding::duck(24.))
+            .child(
+                div()
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .gap(px(10.))
+                    .child(branding::duck(20.))
+                    .child(div().text_size(px(14.)).child("DuxViewer")),
+            )
+            .child(
+                div()
+                    .flex_none()
+                    .mx_2()
+                    .w(px(1.))
+                    .h(px(20.))
+                    .bg(cx.theme().border),
+            )
             .child(
                 Button::new("file-menu")
                     .ghost()
                     .small()
-                    .label("File ▾")
+                    .compact()
+                    .label("File")
                     .dropdown_menu(move |menu, _, _| {
                         menu.action_context(file_focus.clone())
                             .menu("Open document…", Box::new(Open))
@@ -858,7 +936,8 @@ impl Viewer {
                 Button::new("recent-menu")
                     .ghost()
                     .small()
-                    .label("Recent ▾")
+                    .compact()
+                    .label("Recent")
                     .dropdown_menu(move |menu, _, _| {
                         let mut menu = menu.action_context(recent_focus.clone());
                         if recent_files.is_empty() {
@@ -884,11 +963,12 @@ impl Viewer {
                 Button::new("view-menu")
                     .ghost()
                     .small()
-                    .label("View ▾")
+                    .compact()
+                    .label("View")
                     .dropdown_menu(move |menu, window, cx| {
                         let viewer = theme_viewer.clone();
                         menu.action_context(view_focus.clone())
-                            .menu_with_disabled("Find text…", Box::new(Find), !has_document)
+                            .menu_with_disabled("Find text…", Box::new(Find), !has_search)
                             .separator()
                             .menu_with_disabled("Zoom in", Box::new(ZoomIn), !has_pages)
                             .menu_with_disabled("Zoom out", Box::new(ZoomOut), !has_pages)
@@ -911,7 +991,7 @@ impl Viewer {
                                                 BundledTheme::apply(&config, Some(window), cx);
                                                 if let Err(error) = choice.save(&this.paths.config) {
                                                     tracing::warn!(%error, "Cannot save theme preference");
-                                                    this.status = "Theme changed for this session. The preference could not be saved.".into();
+                                                    this.show_notice("Theme changed for this session. The preference could not be saved.", cx);
                                                 }
                                                 cx.notify();
                                             });
@@ -923,118 +1003,161 @@ impl Viewer {
                     }),
             )
             .child(
+                Button::new("settings-menu")
+                    .ghost()
+                    .small()
+                    .compact()
+                    .label("Settings")
+                    .on_click(cx.listener(|this, _, window, cx| this.open_settings(window, cx))),
+            )
+            .child(
                 Button::new("help-menu")
                     .ghost()
                     .small()
-                    .label("Help ▾")
+                    .compact()
+                    .label("Help")
                     .dropdown_menu(move |menu, _, _| {
                         menu.action_context(help_focus.clone())
                             .menu("Open logs folder", Box::new(OpenLogs))
                             .menu("Copy log path", Box::new(CopyLogPath))
                     }),
-            )
-            .child(
-                Button::new("reader-tab")
-                    .ghost()
-                    .small()
-                    .label("Reader")
-                    .selected(!self.settings_visible)
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        this.settings_visible = false;
-                        this.focus.focus(window);
-                        cx.notify();
-                    })),
-            )
-            .child(
-                Button::new("settings-tab")
-                    .ghost()
-                    .small()
-                    .label("Settings")
-                    .selected(self.settings_visible)
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        this.settings_visible = true;
-                        this.focus.focus(window);
-                        cx.notify();
-                    })),
             );
         #[cfg(feature = "dev-build")]
         let bar = bar.child(
             div()
+                .flex_1()
                 .min_w_0()
-                .truncate()
-                .rounded(px(4.))
-                .px(px(8.))
-                .py(px(3.))
-                .text_size(px(12.))
-                .bg(rgb(0xffdf84))
-                .text_color(rgb(0x302200))
-                .child(concat!("DEV · ", env!("DUXVIEWER_DEV_BRANCH"))),
+                .flex()
+                .items_center()
+                .justify_end()
+                .gap(px(12.))
+                .pl_3()
+                .child(
+                    div()
+                        .flex_none()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .w(px(42.))
+                        .h(px(28.))
+                        .rounded(px(4.))
+                        .text_size(px(13.))
+                        .bg(cx.theme().warning)
+                        .text_color(cx.theme().warning_foreground)
+                        .child("DEV"),
+                )
+                .child(
+                    div()
+                        .min_w_0()
+                        .truncate()
+                        .text_size(px(11.))
+                        .text_color(cx.theme().muted_foreground)
+                        .child(env!("DUXVIEWER_DEV_BRANCH")),
+                ),
         );
         bar.into_any_element()
     }
 
-    fn toolbar(&self, cx: &mut Context<Self>) -> AnyElement {
+    fn toolbar(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let position = self
             .current
             .as_ref()
             .and_then(|path| self.files.iter().position(|p| p == path));
+        let filename = self
+            .current
+            .as_ref()
+            .and_then(|path| path.file_name())
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_else(|| "DuxViewer".into());
+        let has_pages = !self.pages.is_empty();
+        let show_search = self.has_searchable_document();
+
         div()
             .flex()
             .flex_none()
             .items_center()
-            .gap(px(6.))
-            .px(px(16.))
-            .py(px(10.))
+            .h(px(41.))
+            .gap_2()
+            .px_4()
             .bg(cx.theme().background)
             .border_b_1()
             .border_color(cx.theme().border)
             .child(
-                Button::new("open")
-                    .ghost()
-                    .small()
-                    .label("Open")
-                    .on_click(cx.listener(|this, _, _, cx| this.open_dialog(cx))),
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .when(show_search, |files| files.min_w(px(132.)))
+                    .flex()
+                    .items_center()
+                    .gap_1()
+                    .child(
+                        Button::new("open")
+                            .ghost()
+                            .small()
+                            .compact()
+                            .label("Open")
+                            .on_click(cx.listener(|this, _, _, cx| this.open_dialog(cx))),
+                    )
+                    .child(div().flex_none().w(px(1.)).h(px(18.)).bg(cx.theme().border))
+                    .child(
+                        div()
+                            .min_w_0()
+                            .max_w(px(280.))
+                            .flex()
+                            .items_center()
+                            .child(
+                                toolbar_icon_button(
+                                    "previous-file",
+                                    "icons/arrow-left.svg",
+                                    "Previous file",
+                                )
+                                .disabled(position.is_none_or(|i| i == 0))
+                                .on_click(cx.listener(|this, _, _, cx| this.neighbor(-1, cx))),
+                            )
+                            .child(
+                                div()
+                                    .id("toolbar-filename")
+                                    .min_w_0()
+                                    .truncate()
+                                    .px_1()
+                                    .text_size(px(13.))
+                                    .tooltip({
+                                        let filename = filename.clone();
+                                        move |window, cx| {
+                                            gpui_component::tooltip::Tooltip::new(filename.clone())
+                                                .build(window, cx)
+                                        }
+                                    })
+                                    .child(filename),
+                            )
+                            .child(
+                                toolbar_icon_button(
+                                    "next-file",
+                                    "icons/arrow-right.svg",
+                                    "Next file",
+                                )
+                                .disabled(position.is_none_or(|i| i + 1 >= self.files.len()))
+                                .on_click(cx.listener(|this, _, _, cx| this.neighbor(1, cx))),
+                            ),
+                    ),
             )
-            .child(
-                Button::new("previous-file")
-                    .ghost()
-                    .small()
-                    .label("‹")
-                    .tooltip("Previous file")
-                    .disabled(position.is_none_or(|i| i == 0))
-                    .on_click(cx.listener(|this, _, _, cx| this.neighbor(-1, cx))),
-            )
-            .child(
-                Button::new("next-file")
-                    .ghost()
-                    .small()
-                    .label("›")
-                    .tooltip("Next file")
-                    .disabled(position.is_none_or(|i| i + 1 >= self.files.len()))
-                    .on_click(cx.listener(|this, _, _, cx| this.neighbor(1, cx))),
-            )
-            .child(
-                div().flex_1().min_w_0().truncate().child(
-                    self.current
-                        .as_ref()
-                        .and_then(|p| p.file_name())
-                        .map(|p| p.to_string_lossy().to_string())
-                        .unwrap_or_else(|| "DuxViewer".into()),
-                ),
-            )
-            .child(
-                Button::new("toggle-search")
-                    .ghost()
-                    .small()
-                    .label("Find")
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        this.search_visible = !this.search_visible;
-                        if !this.search_visible {
-                            this.focus.focus(window);
-                        }
-                        cx.notify();
-                    })),
-            )
+            .when(has_pages, |toolbar| {
+                toolbar.child(self.page_and_zoom_controls(window, cx))
+            })
+            .when(show_search, |toolbar| {
+                toolbar.child(
+                    div()
+                        .flex_1()
+                        .min_w(px(if self.search.query.read(cx).value().is_empty() {
+                            136.
+                        } else {
+                            174.
+                        }))
+                        .flex()
+                        .justify_end()
+                        .child(self.search_controls(window, cx)),
+                )
+            })
             .into_any_element()
     }
 }
@@ -1054,50 +1177,21 @@ pub fn run(initial_path: Option<PathBuf>) {
             cx.bind_keys([
                 KeyBinding::new("tab", NextFocus, Some("DuxViewer")),
                 KeyBinding::new("shift-tab", PreviousFocus, Some("DuxViewer")),
-            ]);
-            cx.bind_keys([
                 KeyBinding::new("escape", Dismiss, Some("DuxViewer")),
-                KeyBinding::new("ctrl-q", Quit, Some("DuxViewer")),
             ]);
+            let grid = Some("Spreadsheet && !Input");
             cx.bind_keys([
-                KeyBinding::new("ctrl-f", Find, Some("DuxViewer")),
-                KeyBinding::new("f3", NextResult, Some("DuxViewer")),
-                KeyBinding::new("shift-f3", PreviousResult, Some("DuxViewer")),
+                KeyBinding::new("up", CellUp, grid),
+                KeyBinding::new("down", CellDown, grid),
+                KeyBinding::new("left", CellLeft, grid),
+                KeyBinding::new("right", CellRight, grid),
+                KeyBinding::new("shift-up", ExtendUp, grid),
+                KeyBinding::new("shift-down", ExtendDown, grid),
+                KeyBinding::new("shift-left", ExtendLeft, grid),
+                KeyBinding::new("shift-right", ExtendRight, grid),
             ]);
-            cx.bind_keys([
-                KeyBinding::new("ctrl-o", Open, Some("DuxViewer")),
-                KeyBinding::new("alt-left", PreviousFile, Some("DuxViewer")),
-                KeyBinding::new("alt-right", NextFile, Some("DuxViewer")),
-                KeyBinding::new("ctrl-h", Home, Some("DuxViewer")),
-            ]);
-            cx.bind_keys([
-                KeyBinding::new("pageup", PreviousPage, Some("PaginatedDocument && !Input")),
-                KeyBinding::new("pagedown", NextPage, Some("PaginatedDocument && !Input")),
-            ]);
-            let zoom_context = Some("PaginatedDocument && !Input");
-            cx.bind_keys([
-                KeyBinding::new("ctrl-=", ZoomIn, zoom_context),
-                KeyBinding::new("ctrl-+", ZoomIn, zoom_context),
-                KeyBinding::new("ctrl-shift-=", ZoomIn, zoom_context),
-                KeyBinding::new("ctrl-shift-+", ZoomIn, zoom_context),
-                KeyBinding::new("ctrl-add", ZoomIn, zoom_context),
-                KeyBinding::new("ctrl--", ZoomOut, zoom_context),
-                KeyBinding::new("ctrl-subtract", ZoomOut, zoom_context),
-            ]);
-            cx.bind_keys([
-                KeyBinding::new("ctrl-c", CopySelection, Some("DuxViewer")),
-                KeyBinding::new("ctrl-a", SelectDocumentText, Some("DuxViewer")),
-                KeyBinding::new("up", CellUp, Some("DuxViewer")),
-                KeyBinding::new("down", CellDown, Some("DuxViewer")),
-                KeyBinding::new("left", CellLeft, Some("DuxViewer && !PaginatedDocument")),
-                KeyBinding::new("right", CellRight, Some("DuxViewer && !PaginatedDocument")),
-                KeyBinding::new("left", PreviousPage, Some("ArrowPageNavigation && !Input")),
-                KeyBinding::new("right", NextPage, Some("ArrowPageNavigation && !Input")),
-                KeyBinding::new("shift-up", ExtendUp, Some("DuxViewer")),
-                KeyBinding::new("shift-down", ExtendDown, Some("DuxViewer")),
-                KeyBinding::new("shift-left", ExtendLeft, Some("DuxViewer")),
-                KeyBinding::new("shift-right", ExtendRight, Some("DuxViewer")),
-            ]);
+            let preferences = Preferences::load(&paths.config);
+            shortcuts::install(&preferences.shortcuts, cx);
             let appearance = BundledTheme::load(&paths.config).config();
             BundledTheme::apply(&appearance, None, cx);
             cx.on_window_closed(|cx| {
@@ -1121,7 +1215,7 @@ pub fn run(initial_path: Option<PathBuf>) {
                 move |window, cx| {
                     window.set_window_title("DuxViewer");
                     let viewer = cx.new(|cx| {
-                        let mut viewer = Viewer::new(paths, window, cx);
+                        let mut viewer = Viewer::new(paths, preferences, window, cx);
                         if let Some(path) = initial_path {
                             viewer.open_path(path, cx);
                         }

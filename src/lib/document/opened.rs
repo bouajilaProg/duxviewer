@@ -3,12 +3,14 @@ use crate::core::backends::{
     csv::{CsvDocument, detect_delimiter},
     excel::{ExcelDocument, ExcelSheet},
     pdf::PdfDocument,
+    plain_text::PlainText,
     word::WordDocument,
 };
 use anyhow::{Result, bail};
 use std::{ops::Range, path::Path};
 
 pub enum Engine {
+    PlainText(PlainText),
     Pdf(PdfDocument),
     Word(WordDocument),
     Csv(CsvDocument),
@@ -25,8 +27,27 @@ pub struct OpenedDocument {
 }
 impl OpenedDocument {
     pub fn open(path: &Path, delimiter: Option<u8>) -> Result<Self> {
+        match Self::open_document(path, delimiter) {
+            Ok(document) => Ok(document),
+            Err(error) => {
+                if !path.is_file() {
+                    return Err(error);
+                }
+                match PlainText::open(path) {
+                    Ok(text) => Ok(Self {
+                        engine: Engine::PlainText(text),
+                        format: Format::PlainText,
+                    }),
+                    Err(_) => Err(error),
+                }
+            }
+        }
+    }
+
+    fn open_document(path: &Path, delimiter: Option<u8>) -> Result<Self> {
         let format = detect(path)?;
         let engine = match format {
+            Format::PlainText => Engine::PlainText(PlainText::open(path)?),
             Format::Pdf => Engine::Pdf(PdfDocument::open(path)?),
             Format::Word => Engine::Word(WordDocument::open(path)?),
             Format::Csv => Engine::Csv(CsvDocument::open(
@@ -45,6 +66,13 @@ impl OpenedDocument {
         };
         Ok(Self { engine, format })
     }
+    pub fn plain_text(&self) -> Option<&PlainText> {
+        match &self.engine {
+            Engine::PlainText(text) => Some(text),
+            _ => None,
+        }
+    }
+
     pub fn pages(&self) -> Vec<PageSize> {
         match &self.engine {
             Engine::Pdf(d) => d.pages.clone(),
@@ -159,6 +187,26 @@ mod tests {
             assert_eq!(std::fs::read(&path).unwrap(), before);
         }
     }
+    #[test]
+    fn readable_text_falls_back_and_binary_keeps_the_format_error() {
+        let directory = tempfile::tempdir().unwrap();
+        let text = directory.path().join("notes.pdf");
+        std::fs::write(&text, "Read-only notes 🦆").unwrap();
+        let mut permissions = std::fs::metadata(&text).unwrap().permissions();
+        permissions.set_readonly(true);
+        std::fs::set_permissions(&text, permissions).unwrap();
+        let document = OpenedDocument::open(&text, None).unwrap();
+        assert_eq!(document.format, Format::PlainText);
+        assert_eq!(
+            document.plain_text().unwrap().contents,
+            "Read-only notes 🦆"
+        );
+
+        let binary = directory.path().join("archive.dat");
+        std::fs::write(&binary, b"header\0body").unwrap();
+        assert!(OpenedDocument::open(&binary, None).is_err());
+    }
+
     #[test]
     fn corrupt_office_files_return_errors() {
         let dir = tempfile::tempdir().unwrap();

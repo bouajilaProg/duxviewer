@@ -169,7 +169,7 @@ impl Viewer {
                                     });
                                 } else {
                                     this.document_selection = None;
-                                    this.status = "This page has no selectable text.".into();
+                                    this.show_notice("This page has no selectable text.", cx);
                                 }
                                 cx.notify();
                             });
@@ -357,9 +357,9 @@ impl Viewer {
                 match result {
                     Ok(text) => {
                         cx.write_to_clipboard(ClipboardItem::new_string(text));
-                        this.status = "Selection copied".into();
+                        this.show_notice("Selection copied", cx);
                     }
-                    Err(error) => this.status = format!("Cannot copy selection: {error:#}"),
+                    Err(error) => this.show_notice(format!("Cannot copy selection: {error:#}"), cx),
                 }
                 cx.notify();
             });

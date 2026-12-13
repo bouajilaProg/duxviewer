@@ -1,57 +1,535 @@
-use super::Viewer;
+use super::{
+    Viewer,
+    shortcuts::{self, Overrides, SHORTCUT_GROUPS, Shortcut, key_label},
+};
 use gpui::{prelude::*, *};
-use gpui_component::{ActiveTheme, Sizable, switch::Switch};
-use std::{io::Write, path::Path};
+use gpui_component::{
+    ActiveTheme, Disableable, Sizable, StyledExt, WindowExt,
+    button::{Button, ButtonCustomVariant, ButtonVariant, ButtonVariants},
+    scroll::ScrollableElement,
+};
+use std::path::Path;
 
+const SHORTCUTS_FILE: &str = "shortcuts.json";
 const ARROW_PAGE_NAVIGATION_FILE: &str = "arrow-page-navigation";
+const SETTINGS_HEADER_HEIGHT: Pixels = px(54.);
+const SETTINGS_FOOTER_HEIGHT: Pixels = px(55.);
 
-pub(super) fn load_arrow_page_navigation(directory: &Path) -> bool {
-    match std::fs::read_to_string(directory.join(ARROW_PAGE_NAVIGATION_FILE)) {
-        Ok(value) => value.trim() != "false",
-        Err(error) => {
-            if error.kind() != std::io::ErrorKind::NotFound {
-                tracing::warn!(%error, "Cannot read page navigation preference");
+fn settings_body_height(viewport_height: Pixels) -> Pixels {
+    (viewport_height - SETTINGS_HEADER_HEIGHT - SETTINGS_FOOTER_HEIGHT - px(50.))
+        .min(px(399.))
+        .max(px(180.))
+}
+
+#[derive(Clone, Default, PartialEq, Eq)]
+pub(super) struct Preferences {
+    pub(super) shortcuts: Overrides,
+}
+
+impl Preferences {
+    pub(super) fn load(directory: &Path) -> Self {
+        match std::fs::File::open(directory.join(SHORTCUTS_FILE)) {
+            Ok(file) => match serde_json::from_reader::<_, Overrides>(file) {
+                Ok(mut overrides) => {
+                    let conflicts = shortcuts::conflicts(&overrides);
+                    // A newly introduced default must not erase an existing custom binding.
+                    for id in ["scroll_up", "scroll_down"] {
+                        if conflicts.contains(id) && !overrides.contains_key(id) {
+                            overrides.insert(id.into(), None);
+                        }
+                    }
+                    for shortcut in shortcuts::all() {
+                        if let Some(key) = overrides.get(shortcut.id)
+                            && let Err(error) = shortcut.validate(key.as_deref())
+                        {
+                            tracing::warn!(%error, "Invalid saved shortcuts");
+                            return Self::default();
+                        }
+                    }
+                    if !shortcuts::conflicts(&overrides).is_empty() {
+                        tracing::warn!("Ignoring conflicting saved shortcuts");
+                        return Self::default();
+                    }
+                    Self {
+                        shortcuts: overrides,
+                    }
+                }
+                Err(error) => {
+                    tracing::warn!(%error, "Cannot read saved shortcuts");
+                    Self::default()
+                }
+            },
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                let mut preferences = Self::default();
+                if std::fs::read_to_string(directory.join(ARROW_PAGE_NAVIGATION_FILE))
+                    .is_ok_and(|value| value.trim() == "false")
+                {
+                    preferences.shortcuts.insert("previous_page".into(), None);
+                    preferences.shortcuts.insert("next_page".into(), None);
+                }
+                preferences
             }
-            true
+            Err(error) => {
+                tracing::warn!(%error, "Cannot read saved shortcuts");
+                Self::default()
+            }
+        }
+    }
+
+    fn save(&self, directory: &Path) -> anyhow::Result<()> {
+        std::fs::create_dir_all(directory)?;
+        let mut file = tempfile::NamedTempFile::new_in(directory)?;
+        serde_json::to_writer_pretty(&mut file, &self.shortcuts)?;
+        file.persist(directory.join(SHORTCUTS_FILE))?;
+        Ok(())
+    }
+}
+
+struct SettingsEditor {
+    draft: Preferences,
+    recording: Option<&'static Shortcut>,
+    error: Option<String>,
+    focus_guard: Option<Subscription>,
+    keystrokes: Option<Subscription>,
+}
+
+impl SettingsEditor {
+    fn record(&mut self, shortcut: &'static Shortcut, key: &Keystroke, cx: &mut Context<Self>) {
+        let modifiers_only = matches!(
+            key.key.as_str(),
+            "" | "shift" | "control" | "ctrl" | "alt" | "super" | "meta" | "platform" | "fn"
+        );
+        if modifiers_only {
+            return;
+        }
+        if key.key == "escape" {
+            self.recording = None;
+            self.error = None;
+        } else {
+            let value =
+                (!matches!(key.unparse().as_str(), "backspace" | "delete")).then(|| key.unparse());
+            match shortcut.set(&mut self.draft.shortcuts, value) {
+                Ok(()) => {
+                    self.recording = None;
+                    self.error = None;
+                }
+                Err(error) => self.error = Some(error),
+            }
+        }
+        cx.notify();
+    }
+
+    fn can_apply(&self) -> bool {
+        self.recording.is_none() && shortcuts::conflicts(&self.draft.shortcuts).is_empty()
+    }
+
+    fn shortcut_row(
+        &self,
+        shortcut: &'static Shortcut,
+        conflicting: bool,
+        cx: &Context<Self>,
+    ) -> Div {
+        let theme = cx.theme();
+        let keys = shortcut.keys(&self.draft.shortcuts);
+        let recording = self
+            .recording
+            .is_some_and(|record| record.id == shortcut.id);
+        let label = if recording {
+            "Press a shortcut…".to_owned()
+        } else {
+            keys.first()
+                .map_or_else(|| "Unassigned".into(), |key| key_label(key))
+        };
+        let aliases = (keys.len() > 1).then(|| {
+            keys.iter()
+                .skip(1)
+                .map(|key| key_label(key))
+                .collect::<Vec<_>>()
+                .join(", ")
+        });
+
+        div()
+            .flex()
+            .items_center()
+            .justify_between()
+            .gap_3()
+            .min_h(px(44.))
+            .py_1()
+            .pr_3()
+            .border_b_1()
+            .border_color(theme.border)
+            .child(
+                div()
+                    .text_sm()
+                    .when(conflicting, |label| label.text_color(theme.danger))
+                    .child(shortcut.label),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_none()
+                    .items_center()
+                    .gap_2()
+                    .child(
+                        Button::new(shortcut.id)
+                            .small()
+                            .min_w(px(132.))
+                            .when(recording, |button| button.primary())
+                            .when(conflicting, |button| button.danger().outline())
+                            .label(label)
+                            .when_some(aliases, |button, aliases| {
+                                button.tooltip(format!("Also: {aliases}"))
+                            })
+                            .on_click(cx.listener(move |editor, _, window, cx| {
+                                editor.recording = Some(shortcut);
+                                editor.error = None;
+                                cx.notify();
+                                window.refresh();
+                            })),
+                    )
+                    .child(
+                        Button::new(SharedString::from(format!("clear-{}", shortcut.id)))
+                            .small()
+                            .ghost()
+                            .label("Clear")
+                            .tooltip(format!("Clear {}", shortcut.label))
+                            .disabled(keys.is_empty() && !recording)
+                            .on_click(cx.listener(move |editor, _, window, cx| {
+                                let _ = shortcut.set(&mut editor.draft.shortcuts, None);
+                                editor.recording = None;
+                                editor.error = None;
+                                cx.notify();
+                                window.refresh();
+                            })),
+                    ),
+            )
+    }
+}
+
+impl Render for SettingsEditor {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = cx.theme();
+        let conflicts = shortcuts::conflicts(&self.draft.shortcuts);
+        div()
+            .flex()
+            .h(settings_body_height(window.viewport_size().height))
+            .child(
+                div()
+                    .w(px(168.))
+                    .flex_none()
+                    .px_2()
+                    .py_3()
+                    .bg(theme.muted)
+                    .border_r_1()
+                    .border_color(theme.border)
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .h(px(34.))
+                            .px_3()
+                            .rounded(theme.radius)
+                            .bg(theme.accent.blend(theme.primary.opacity(0.10)))
+                            .text_color(theme.accent_foreground)
+                            .text_sm()
+                            .font_medium()
+                            .child("Shortcuts"),
+                    ),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .flex_1()
+                    .min_w_0()
+                    .min_h_0()
+                    .px_6()
+                    .pt(px(22.))
+                    .child(
+                        div()
+                            .flex_none()
+                            .flex()
+                            .flex_col()
+                            .gap(px(10.))
+                            .pb_3()
+                            .border_b_1()
+                            .border_color(theme.border)
+                            .child(div().text_size(px(20.)).line_height(px(24.)).font_semibold().child("Shortcuts"))
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .line_height(px(16.))
+                                    .text_color(theme.muted_foreground)
+                                    .child("Click a shortcut to change it. Use Clear to leave it unassigned."),
+                            )
+                            .when(!conflicts.is_empty(), |header| {
+                                header.child(div().text_sm().text_color(theme.danger)
+                                    .child("Resolve the highlighted conflicts before applying."))
+                            })
+                            .when_some(self.error.clone(), |header, error| {
+                                header.child(div().text_sm().text_color(theme.danger).child(error))
+                            }),
+                    )
+                    .child(
+                        div()
+                            .id("shortcut-list")
+                            .flex_1()
+                            .min_h_0()
+                            .children(SHORTCUT_GROUPS.iter().map(|(title, shortcuts)| {
+                                div()
+                                    .pt_3()
+                                    .child(div().text_xs().font_semibold()
+                                        .text_color(theme.muted_foreground).child(*title))
+                                    .children(shortcuts.iter().map(|shortcut| {
+                                        self.shortcut_row(shortcut, conflicts.contains(shortcut.id), cx)
+                                    }))
+                            }))
+                            .child(
+                                div().py_3().text_xs().text_color(theme.muted_foreground)
+                                    .child("Tab / Shift + Tab moves focus. Esc dismisses. In spreadsheets, arrows move cells and Shift + arrows extend the selection."),
+                            )
+                            .overflow_y_scrollbar(),
+                    ),
+            )
+    }
+}
+
+impl Viewer {
+    pub(super) fn open_settings(&self, window: &mut Window, cx: &mut Context<Self>) {
+        if window.has_active_dialog(cx) {
+            return;
+        }
+
+        let viewer = cx.entity().downgrade();
+        let editor = cx.new(|_| SettingsEditor {
+            draft: self.preferences.clone(),
+            recording: None,
+            error: None,
+            keystrokes: None,
+            focus_guard: None,
+        });
+        let active_editor = editor.clone();
+
+        window.open_dialog(cx, move |dialog, window, cx| {
+            let apply_editor = editor.clone();
+            let reset_editor = editor.clone();
+            let viewer = viewer.clone();
+            let apply = move |cx: &mut App| {
+                if !apply_editor.read(cx).can_apply() {
+                    return false;
+                }
+                let draft = apply_editor.read(cx).draft.clone();
+                let result = viewer.update(cx, |viewer, cx| {
+                    if viewer.preferences != draft {
+                        draft.save(&viewer.paths.config)?;
+                        shortcuts::install(&draft.shortcuts, cx);
+                        viewer.preferences = draft;
+                        cx.notify();
+                    }
+                    anyhow::Ok(())
+                });
+
+                match result {
+                    Ok(Ok(())) | Err(_) => true,
+                    Ok(Err(error)) => {
+                        tracing::warn!(%error, "Cannot save application preferences");
+                        apply_editor.update(cx, |editor, cx| {
+                            editor.error =
+                                Some("Could not save shortcuts. Try Apply again.".into());
+                            cx.notify();
+                        });
+                        false
+                    }
+                }
+            };
+            let apply_on_enter = apply.clone();
+            let theme = cx.theme();
+            let viewport = window.viewport_size();
+            let dialog_height = SETTINGS_HEADER_HEIGHT
+                + settings_body_height(viewport.height)
+                + SETTINGS_FOOTER_HEIGHT;
+            dialog
+                .width((viewport.width - px(40.)).min(px(780.)))
+                // The dialog component settles 30 px below its initial top margin.
+                .margin_top(((viewport.height - dialog_height) / 2. - px(30.)).max(px(0.)))
+                .p_0()
+                .overflow_hidden()
+                .close_button(false)
+                .overlay(false)
+                .title(
+                    div()
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .h(SETTINGS_HEADER_HEIGHT)
+                        .pl_5()
+                        .pr_4()
+                        .bg(theme.muted)
+                        .border_b_1()
+                        .border_color(theme.border)
+                        .child(div().text_size(px(18.)).font_semibold().child("Settings"))
+                        .child(
+                            Button::new("close-settings")
+                                .small()
+                                .ghost()
+                                .label("Close")
+                                .on_click(|_, window, cx| window.close_dialog(cx)),
+                        ),
+                )
+                .child(editor.clone())
+                .on_ok(move |_, _, cx| apply_on_enter(cx))
+                .footer(move |_, _, _, cx| {
+                    let editor = reset_editor.clone();
+                    let can_apply = editor.read(cx).can_apply();
+                    let apply = apply.clone();
+                    let theme = cx.theme();
+                    vec![
+                        div()
+                            .w_full()
+                            .flex()
+                            .items_center()
+                            .gap_2()
+                            .h(SETTINGS_FOOTER_HEIGHT)
+                            .pl_5()
+                            .pr_4()
+                            .bg(theme.muted)
+                            .border_t_1()
+                            .border_color(theme.border)
+                            .child(
+                                Button::new("reset-preferences")
+                                    .small()
+                                    .ghost()
+                                    .px_0()
+                                    .text_color(theme.muted_foreground)
+                                    .label("Reset to defaults")
+                                    .on_click(move |_, window, cx| {
+                                        editor.update(cx, |editor, cx| {
+                                            editor.draft = Preferences::default();
+                                            editor.recording = None;
+                                            editor.error = None;
+                                            cx.notify();
+                                        });
+                                        window.refresh();
+                                    }),
+                            )
+                            .child(div().flex_1())
+                            .child(
+                                Button::new("cancel-settings")
+                                    .with_variant(ButtonVariant::Custom(
+                                        ButtonCustomVariant::new(cx)
+                                            .foreground(theme.secondary_foreground)
+                                            .color(theme.accent)
+                                            .hover(
+                                                theme.accent.blend(theme.foreground.opacity(0.08)),
+                                            )
+                                            .active(
+                                                theme.accent.blend(theme.foreground.opacity(0.14)),
+                                            ),
+                                    ))
+                                    .w(px(72.))
+                                    .h(px(30.))
+                                    .px_0()
+                                    .child(div().text_size(px(13.)).child("Cancel"))
+                                    .on_click(|_, window, cx| window.close_dialog(cx)),
+                            )
+                            .child(
+                                Button::new("apply-settings")
+                                    .primary()
+                                    .disabled(!can_apply)
+                                    .w(px(72.))
+                                    .h(px(30.))
+                                    .px_0()
+                                    .child(div().text_size(px(13.)).child("Apply"))
+                                    .on_click(move |_, window, cx| {
+                                        if apply(cx) {
+                                            window.close_dialog(cx);
+                                        }
+                                    }),
+                            )
+                            .into_any_element(),
+                    ]
+                })
+        });
+
+        let editor = active_editor.downgrade();
+        let dialog_window = window.window_handle();
+        let keystrokes = cx.intercept_keystrokes(move |event, window, cx| {
+            if window.window_handle() != dialog_window || !window.has_active_dialog(cx) {
+                return;
+            }
+            let recording = editor
+                .upgrade()
+                .and_then(|editor| editor.read(cx).recording);
+            if let Some(shortcut) = recording {
+                cx.stop_propagation();
+                let _ = editor.update(cx, |editor, cx| {
+                    editor.record(shortcut, &event.keystroke, cx)
+                });
+                window.refresh();
+            }
+        });
+        active_editor.update(cx, |editor, _| editor.keystrokes = Some(keystrokes));
+
+        if let Some(focus) = window.focused(cx) {
+            active_editor.update(cx, |editor, cx| {
+                let modal_focus = focus.clone();
+                editor.focus_guard =
+                    Some(cx.on_focus_out(&focus, window, move |_, _, window, cx| {
+                        if window.has_active_dialog(cx) {
+                            modal_focus.focus(window);
+                        }
+                    }));
+            });
         }
     }
 }
 
-fn save_arrow_page_navigation(directory: &Path, enabled: bool) -> anyhow::Result<()> {
-    std::fs::create_dir_all(directory)?;
-    let mut file = tempfile::NamedTempFile::new_in(directory)?;
-    writeln!(file, "{enabled}")?;
-    file.persist(directory.join(ARROW_PAGE_NAVIGATION_FILE))?;
-    Ok(())
-}
+#[cfg(test)]
+mod tests {
+    use super::{ARROW_PAGE_NAVIGATION_FILE, Preferences, shortcuts};
 
-impl Viewer {
-    pub(super) fn settings_panel(&self, cx: &mut Context<Self>) -> AnyElement {
-        div()
-            .flex()
-            .flex_col()
-            .gap(px(6.))
-            .p_4()
-            .child(
-                Switch::new("arrow-page-navigation")
-                    .small()
-                    .label("Use Left and Right arrow keys to turn pages")
-                    .checked(self.arrow_page_navigation)
-                    .on_click(cx.listener(|this, enabled: &bool, _, cx| {
-                        this.arrow_page_navigation = *enabled;
-                        if let Err(error) = save_arrow_page_navigation(&this.paths.config, *enabled) {
-                            tracing::warn!(%error, "Cannot save page navigation preference");
-                            this.status = "Page navigation changed for this session. The preference could not be saved.".into();
-                        }
-                        cx.notify();
-                    })),
-            )
-            .child(
-                div()
-                    .text_size(px(12.))
-                    .text_color(cx.theme().muted_foreground)
-                    .child("Page Up and Page Down stay available."),
-            )
-            .into_any_element()
+    #[test]
+    fn shortcuts_persist_and_respect_the_legacy_arrow_preference() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path();
+        std::fs::write(path.join(ARROW_PAGE_NAVIGATION_FILE), "false\n").unwrap();
+
+        let mut preferences = Preferences::load(path);
+        assert_eq!(preferences.shortcuts.get("previous_page"), Some(&None));
+        let next_page = shortcuts::all()
+            .find(|shortcut| shortcut.id == "next_page")
+            .unwrap();
+        next_page
+            .set(&mut preferences.shortcuts, Some("ctrl-o".into()))
+            .unwrap();
+        assert_eq!(
+            shortcuts::conflicts(&preferences.shortcuts),
+            ["next_page", "open"].into_iter().collect()
+        );
+        next_page
+            .set(&mut preferences.shortcuts, Some("ctrl-n".into()))
+            .unwrap();
+        preferences.save(path).unwrap();
+        assert_eq!(Preferences::load(path).shortcuts, preferences.shortcuts);
+
+        Preferences::default().save(path).unwrap();
+        assert!(Preferences::load(path).shortcuts.is_empty());
+    }
+
+    #[test]
+    fn a_saved_remap_takes_precedence_over_a_new_scroll_default() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path();
+        let mut preferences = Preferences::default();
+        preferences
+            .shortcuts
+            .insert("next_page".into(), Some("down".into()));
+        preferences.save(path).unwrap();
+        let shortcuts = Preferences::load(path).shortcuts;
+        assert_eq!(
+            shortcuts.get("next_page").and_then(|key| key.as_deref()),
+            Some("down")
+        );
+        assert_eq!(shortcuts.get("scroll_down"), Some(&None));
     }
 }

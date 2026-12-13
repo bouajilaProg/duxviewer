@@ -248,7 +248,7 @@ impl Viewer {
                         this.column = 0;
                         this.grid_scroll = UniformListScrollHandle::new();
                     }
-                    Err(error) => this.status = format!("Cannot open sheet: {error:#}"),
+                    Err(error) => this.show_notice(format!("Cannot open sheet: {error:#}"), cx),
                 }
                 cx.notify();
             });
@@ -271,8 +271,8 @@ impl Viewer {
                     .scroll_to_item(cell.row, ScrollStrategy::Center);
                 self.select_cell(cell, false);
             }
-            Ok(_) => self.status = "That cell is outside the current sheet's used range.".into(),
-            Err(error) => self.status = error.to_string(),
+            Ok(_) => self.show_notice("That cell is outside the current sheet's used range.", cx),
+            Err(error) => self.show_notice(error.to_string(), cx),
         }
         cx.notify();
     }
@@ -335,7 +335,6 @@ impl Viewer {
                         let message = format!(
                             "Cannot read rows: {error:#}. Reopen the document if it changed."
                         );
-                        this.status = message.clone();
                         this.grid_error = Some(message);
                     }
                 }
@@ -422,7 +421,7 @@ impl Viewer {
         let rows = a.row.min(b.row)..a.row.max(b.row) + 1;
         let columns = a.column.min(b.column)..a.column.max(b.column) + 1;
         if rows.len().saturating_mul(columns.len()) > 10_000 {
-            self.status = "Select up to 10,000 cells to copy at once.".into();
+            self.show_notice("Select up to 10,000 cells to copy at once.", cx);
             cx.notify();
             return;
         }
@@ -449,9 +448,9 @@ impl Viewer {
                 match result {
                     Ok(text) => {
                         cx.write_to_clipboard(ClipboardItem::new_string(text));
-                        this.status = "Selection copied".into();
+                        this.show_notice("Selection copied", cx);
                     }
-                    Err(error) => this.status = format!("Cannot copy selection: {error:#}"),
+                    Err(error) => this.show_notice(format!("Cannot copy selection: {error:#}"), cx),
                 }
                 cx.notify();
             });
