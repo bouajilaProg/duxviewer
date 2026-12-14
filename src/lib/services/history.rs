@@ -1,167 +1,310 @@
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 use std::{
+    fs::OpenOptions,
     path::{Path, PathBuf},
     time::{SystemTime, UNIX_EPOCH},
 };
 
 pub(crate) const MAX_RECENT: usize = 7;
+pub(crate) const RECENT_LIMIT: usize = 50;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct RecentFile {
-    pub path: PathBuf,
-    pub opened_at: u64,
-    #[serde(default)]
+#[serde(default)]
+pub struct ReadingPosition {
     pub page: usize,
-    #[serde(default)]
     pub sheet: usize,
-    #[serde(default)]
     pub row: usize,
-    #[serde(default)]
     pub column: usize,
-    #[serde(default = "default_fit")]
     pub fit: u8,
-    #[serde(default = "default_zoom")]
     pub zoom: f32,
 }
-fn default_zoom() -> f32 {
-    1.0
-}
-fn default_fit() -> u8 {
-    1
-}
 
-#[derive(Default)]
-pub struct History {
-    pub entries: Vec<RecentFile>,
-    path: PathBuf,
-}
-impl History {
-    pub fn load(directory: &Path) -> Self {
-        let path = directory.join("recent.json");
-        let mut entries: Vec<RecentFile> = match std::fs::read(&path) {
-            Ok(bytes) => serde_json::from_slice(&bytes).unwrap_or_else(|error| {
-                tracing::warn!(%error, "Ignoring invalid recent-file history");
-                Vec::new()
-            }),
-            Err(error) => {
-                if error.kind() != std::io::ErrorKind::NotFound {
-                    tracing::warn!(%error, "Cannot read history");
-                }
-                Vec::new()
-            }
-        };
-        entries.truncate(MAX_RECENT);
-        Self { entries, path }
-    }
-    pub fn touch(&mut self, path: &Path) -> Result<()> {
-        let path = path
-            .canonicalize()
-            .context("Cannot resolve document path")?;
-        let previous = self
-            .entries
-            .iter()
-            .position(|e| e.path == path)
-            .map(|i| self.entries.remove(i));
-        let mut entry = previous.unwrap_or(RecentFile {
-            path,
-            opened_at: 0,
+impl Default for ReadingPosition {
+    fn default() -> Self {
+        Self {
             page: 0,
             sheet: 0,
             row: 0,
             column: 0,
             fit: 1,
             zoom: 1.0,
-        });
-        entry.opened_at = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_secs();
-        self.entries.insert(0, entry);
-        self.entries.truncate(MAX_RECENT);
-        self.save()
+        }
     }
-    pub fn save(&self) -> Result<()> {
-        self.save_entries(&self.entries)
+}
+
+#[derive(Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+struct HistoryData {
+    recent: Vec<PathBuf>,
+    positions: Vec<(PathBuf, ReadingPosition)>,
+    session: Vec<PathBuf>,
+    session_owner: String,
+    position_revision: u64,
+}
+
+#[derive(Deserialize)]
+struct LegacyEntry {
+    path: PathBuf,
+    #[serde(flatten)]
+    position: ReadingPosition,
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum HistoryFile {
+    Current(HistoryData),
+    Legacy(Vec<LegacyEntry>),
+}
+
+pub struct History {
+    data: HistoryData,
+    path: PathBuf,
+    session_owner: String,
+}
+
+#[derive(Clone, Copy)]
+pub enum HistoryScope {
+    Recent,
+    Positions,
+    Session,
+}
+
+impl History {
+    pub fn load(directory: &Path) -> Self {
+        let path = directory.join("recent.json");
+        let data = Self::read(&path);
+        let started = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default();
+        let session_owner = format!("{}-{}", std::process::id(), started.as_nanos());
+        Self {
+            data,
+            path,
+            session_owner,
+        }
     }
 
-    fn save_entries(&self, entries: &[RecentFile]) -> Result<()> {
+    fn read(path: &Path) -> HistoryData {
+        match std::fs::read(path) {
+            Ok(bytes) => match serde_json::from_slice::<HistoryFile>(&bytes) {
+                Ok(HistoryFile::Current(data)) => data,
+                Ok(HistoryFile::Legacy(entries)) => HistoryData {
+                    recent: entries.iter().map(|entry| entry.path.clone()).collect(),
+                    positions: entries
+                        .into_iter()
+                        .map(|entry| (entry.path, entry.position))
+                        .collect(),
+                    ..HistoryData::default()
+                },
+                Err(error) => {
+                    tracing::warn!(%error, "Ignoring invalid document history");
+                    HistoryData::default()
+                }
+            },
+            Err(error) => {
+                if error.kind() != std::io::ErrorKind::NotFound {
+                    tracing::warn!(%error, "Cannot read history");
+                }
+                HistoryData::default()
+            }
+        }
+    }
+
+    pub fn recent(&self) -> &[PathBuf] {
+        &self.data.recent
+    }
+
+    pub fn session(&self) -> &[PathBuf] {
+        &self.data.session
+    }
+
+    pub fn has_positions(&self) -> bool {
+        !self.data.positions.is_empty()
+    }
+
+    pub fn position(&self, path: &Path) -> Option<&ReadingPosition> {
+        self.data
+            .positions
+            .iter()
+            .find(|(key, _)| key == path)
+            .map(|(_, position)| position)
+    }
+
+    pub fn position_revision(&self) -> u64 {
+        self.data.position_revision
+    }
+
+    pub fn touch(&mut self, path: &Path, recent_limit: Option<usize>) -> Result<()> {
+        self.update(|data, session_owner| {
+            if let Some(limit) = recent_limit {
+                move_to_front(&mut data.recent, path, limit);
+            }
+            if data.session_owner != session_owner {
+                data.session.clear();
+                session_owner.clone_into(&mut data.session_owner);
+            }
+            move_to_front(&mut data.session, path, RECENT_LIMIT);
+            true
+        })
+    }
+
+    pub fn set_position(
+        &mut self,
+        path: &Path,
+        revision: u64,
+        position: ReadingPosition,
+    ) -> Result<()> {
+        self.update(|data, _| {
+            if data.position_revision != revision {
+                return false;
+            }
+            data.positions.retain(|(key, _)| key != path);
+            data.positions.push((path.into(), position));
+            true
+        })
+    }
+
+    pub fn trim_recent(&mut self, limit: usize) -> Result<()> {
+        self.update(|data, _| {
+            if data.recent.len() <= limit {
+                return false;
+            }
+            data.recent.truncate(limit);
+            true
+        })
+    }
+
+    pub fn remove_recent(&mut self, path: &Path) -> Result<()> {
+        self.update(|data, _| {
+            data.recent.retain(|entry| entry != path);
+            true
+        })
+    }
+
+    pub fn clear(&mut self, scope: HistoryScope) -> Result<()> {
+        self.update(|data, _| {
+            match scope {
+                HistoryScope::Recent => data.recent.clear(),
+                HistoryScope::Positions => {
+                    data.positions.clear();
+                    data.position_revision = data.position_revision.wrapping_add(1);
+                }
+                HistoryScope::Session => data.session.clear(),
+            }
+            true
+        })
+    }
+
+    pub fn clear_all(&mut self) -> Result<()> {
+        self.update(|data, _| {
+            *data = HistoryData {
+                position_revision: data.position_revision.wrapping_add(1),
+                ..HistoryData::default()
+            };
+            true
+        })
+    }
+
+    fn update(&mut self, mutate: impl FnOnce(&mut HistoryData, &str) -> bool) -> Result<()> {
         let parent = self.path.parent().context("Invalid history path")?;
         std::fs::create_dir_all(parent)?;
-        let mut temp = tempfile::NamedTempFile::new_in(parent)?;
-        serde_json::to_writer_pretty(&mut temp, entries)?;
-        temp.persist(&self.path).context("Cannot persist history")?;
+        // The lock stays on its own inode when recent.json is atomically replaced.
+        let lock = OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .open(parent.join("recent.lock"))?;
+        lock.lock()?;
+        let mut data = Self::read(&self.path);
+        if mutate(&mut data, &self.session_owner) {
+            let mut temp = tempfile::NamedTempFile::new_in(parent)?;
+            serde_json::to_writer_pretty(&mut temp, &data)?;
+            temp.persist(&self.path).context("Cannot persist history")?;
+        }
+        self.data = data;
         Ok(())
     }
+}
 
-    pub fn remove(&mut self, path: &Path) -> Result<()> {
-        let entries: Vec<_> = self
-            .entries
-            .iter()
-            .filter(|entry| entry.path != path)
-            .cloned()
-            .collect();
-        self.save_entries(&entries)?;
-        self.entries = entries;
-        Ok(())
-    }
-
-    pub fn clear(&mut self) -> Result<()> {
-        self.save_entries(&[])?;
-        self.entries.clear();
-        Ok(())
-    }
+fn move_to_front(entries: &mut Vec<PathBuf>, path: &Path, limit: usize) {
+    entries.retain(|entry| entry != path);
+    entries.insert(0, path.into());
+    entries.truncate(limit);
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
     #[test]
-    fn recent_history_is_deduplicated_bounded_and_persistent() {
+    fn history_stores_are_independent_and_persistent() {
         let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("source.csv");
+        let other = temp.path().join("other.csv");
         let mut history = History::load(temp.path());
-        for i in 0..45 {
-            let p = temp.path().join(format!("{i}.csv"));
-            std::fs::write(&p, "x").unwrap();
-            history.touch(&p).unwrap();
-        }
-        let p = temp.path().join("40.csv");
-        history.touch(&p).unwrap();
+        history.touch(&path, Some(1)).unwrap();
+        history.touch(&other, None).unwrap();
+        history.touch(&path, Some(1)).unwrap();
+        history
+            .set_position(
+                &path,
+                history.position_revision(),
+                ReadingPosition {
+                    row: 123,
+                    ..ReadingPosition::default()
+                },
+            )
+            .unwrap();
+
+        let mut loaded = History::load(temp.path());
+        assert_eq!(loaded.recent(), [path.clone()]);
+        assert_eq!(loaded.session(), [path.clone(), other.clone()]);
+        loaded.clear(HistoryScope::Recent).unwrap();
+        assert_eq!(loaded.session(), [path.clone(), other]);
+        assert_eq!(loaded.position(&path).unwrap().row, 123);
+        loaded.clear(HistoryScope::Positions).unwrap();
+        assert!(loaded.position(&path).is_none());
+        assert!(!loaded.session().is_empty());
+        loaded.clear(HistoryScope::Session).unwrap();
+        assert!(History::load(temp.path()).session().is_empty());
+    }
+
+    #[test]
+    fn an_open_window_cannot_restore_cleared_positions_or_recent_entries() {
+        let temp = tempfile::tempdir().unwrap();
+        let mut first = History::load(temp.path());
+        let path = Path::new("source.pdf");
+        let revision = first.position_revision();
+        first.touch(path, Some(2)).unwrap();
+        let mut second = History::load(temp.path());
+        second.clear_all().unwrap();
+        first
+            .set_position(path, revision, ReadingPosition::default())
+            .unwrap();
         let loaded = History::load(temp.path());
-        assert_eq!(loaded.entries.len(), MAX_RECENT);
-        assert_eq!(loaded.entries[0].path, p);
-        assert_eq!(loaded.entries.iter().filter(|e| e.path == p).count(), 1);
-        std::fs::write(temp.path().join("recent.json"), "broken").unwrap();
-        assert!(History::load(temp.path()).entries.is_empty());
+        assert!(loaded.recent().is_empty());
+        assert!(loaded.session().is_empty());
+        assert!(!loaded.has_positions());
     }
+
     #[test]
-    fn removal_preserves_source_files() {
+    fn legacy_positions_and_recent_files_survive_migration() {
         let temp = tempfile::tempdir().unwrap();
-        let p = temp.path().join("source.csv");
-        std::fs::write(&p, "source").unwrap();
+        std::fs::write(
+            temp.path().join("recent.json"),
+            r#"[{"path":"book.pdf","opened_at":1,"page":4,"zoom":1.5}]"#,
+        )
+        .unwrap();
         let mut history = History::load(temp.path());
-        history.touch(&p).unwrap();
-        history.remove(&p).unwrap();
-        assert!(History::load(temp.path()).entries.is_empty());
-        history.touch(&p).unwrap();
-        history.clear().unwrap();
-        assert!(History::load(temp.path()).entries.is_empty());
-        assert_eq!(std::fs::read_to_string(p).unwrap(), "source");
-    }
-    #[test]
-    fn reading_position_survives_restart() {
-        let temp = tempfile::tempdir().unwrap();
-        let path = temp.path().join("book.csv");
-        std::fs::write(&path, "a,b").unwrap();
-        let mut history = History::load(temp.path());
-        history.touch(&path).unwrap();
-        history.entries[0].row = 123;
-        history.entries[0].sheet = 2;
-        history.entries[0].zoom = 1.5;
-        history.save().unwrap();
-        let entry = &History::load(temp.path()).entries[0];
-        assert_eq!(entry.row, 123);
-        assert_eq!(entry.sheet, 2);
-        assert_eq!(entry.zoom, 1.5);
+        let path = Path::new("book.pdf");
+        assert_eq!(history.recent(), [path]);
+        let position = history.position(path).unwrap();
+        assert_eq!(position.page, 4);
+        assert_eq!(position.zoom, 1.5);
+        history.clear_all().unwrap();
+        let loaded = History::load(temp.path());
+        assert!(loaded.recent().is_empty());
+        assert!(!loaded.has_positions());
     }
 }

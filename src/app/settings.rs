@@ -2,12 +2,15 @@ use super::{
     Viewer,
     shortcuts::{self, Overrides, SHORTCUT_GROUPS, Shortcut, key_label},
 };
+use crate::core::services::history::{MAX_RECENT, RECENT_LIMIT};
 use gpui::{prelude::*, *};
 use gpui_component::{
     ActiveTheme, Disableable, Sizable, StyledExt, WindowExt,
     button::{Button, ButtonCustomVariant, ButtonVariant, ButtonVariants},
+    checkbox::Checkbox,
     scroll::ScrollableElement,
 };
+use serde::{Deserialize, Serialize};
 use std::path::Path;
 
 const SHORTCUTS_FILE: &str = "shortcuts.json";
@@ -21,41 +24,51 @@ fn settings_body_height(viewport_height: Pixels) -> Pixels {
         .max(px(180.))
 }
 
-#[derive(Clone, Default, PartialEq, Eq)]
+#[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
 pub(super) struct Preferences {
     pub(super) shortcuts: Overrides,
+    pub(super) history: HistoryPreferences,
+}
+
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub(super) struct HistoryPreferences {
+    pub(super) recent_enabled: bool,
+    pub(super) recent_limit: usize,
+    pub(super) clear_on_exit: bool,
+    pub(super) private_reading: bool,
+}
+
+impl Default for HistoryPreferences {
+    fn default() -> Self {
+        Self {
+            recent_enabled: true,
+            recent_limit: MAX_RECENT,
+            clear_on_exit: false,
+            private_reading: false,
+        }
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum StoredPreferences {
+    Current(Preferences),
+    Legacy(Overrides),
 }
 
 impl Preferences {
     pub(super) fn load(directory: &Path) -> Self {
-        match std::fs::File::open(directory.join(SHORTCUTS_FILE)) {
-            Ok(file) => match serde_json::from_reader::<_, Overrides>(file) {
-                Ok(mut overrides) => {
-                    let conflicts = shortcuts::conflicts(&overrides);
-                    // A newly introduced default must not erase an existing custom binding.
-                    for id in ["scroll_up", "scroll_down"] {
-                        if conflicts.contains(id) && !overrides.contains_key(id) {
-                            overrides.insert(id.into(), None);
-                        }
-                    }
-                    for shortcut in shortcuts::all() {
-                        if let Some(key) = overrides.get(shortcut.id)
-                            && let Err(error) = shortcut.validate(key.as_deref())
-                        {
-                            tracing::warn!(%error, "Invalid saved shortcuts");
-                            return Self::default();
-                        }
-                    }
-                    if !shortcuts::conflicts(&overrides).is_empty() {
-                        tracing::warn!("Ignoring conflicting saved shortcuts");
-                        return Self::default();
-                    }
-                    Self {
-                        shortcuts: overrides,
-                    }
-                }
+        let mut preferences = match std::fs::File::open(directory.join(SHORTCUTS_FILE)) {
+            Ok(file) => match serde_json::from_reader::<_, StoredPreferences>(file) {
+                Ok(StoredPreferences::Current(preferences)) => preferences,
+                Ok(StoredPreferences::Legacy(shortcuts)) => Self {
+                    shortcuts,
+                    ..Self::default()
+                },
                 Err(error) => {
-                    tracing::warn!(%error, "Cannot read saved shortcuts");
+                    tracing::warn!(%error, "Cannot read saved preferences");
                     Self::default()
                 }
             },
@@ -70,16 +83,39 @@ impl Preferences {
                 preferences
             }
             Err(error) => {
-                tracing::warn!(%error, "Cannot read saved shortcuts");
+                tracing::warn!(%error, "Cannot read saved preferences");
                 Self::default()
             }
+        };
+        preferences.history.recent_limit = preferences.history.recent_limit.clamp(1, RECENT_LIMIT);
+        let overrides = &mut preferences.shortcuts;
+        let conflicts = shortcuts::conflicts(overrides);
+        // A newly introduced default must not erase an existing custom binding.
+        for id in ["scroll_up", "scroll_down"] {
+            if conflicts.contains(id) && !overrides.contains_key(id) {
+                overrides.insert(id.into(), None);
+            }
         }
+        for shortcut in shortcuts::all() {
+            if let Some(key) = overrides.get(shortcut.id)
+                && let Err(error) = shortcut.validate(key.as_deref())
+            {
+                tracing::warn!(%error, "Ignoring invalid saved shortcuts");
+                overrides.clear();
+                break;
+            }
+        }
+        if !shortcuts::conflicts(overrides).is_empty() {
+            tracing::warn!("Ignoring conflicting saved shortcuts");
+            overrides.clear();
+        }
+        preferences
     }
 
     fn save(&self, directory: &Path) -> anyhow::Result<()> {
         std::fs::create_dir_all(directory)?;
         let mut file = tempfile::NamedTempFile::new_in(directory)?;
-        serde_json::to_writer_pretty(&mut file, &self.shortcuts)?;
+        serde_json::to_writer_pretty(&mut file, self)?;
         file.persist(directory.join(SHORTCUTS_FILE))?;
         Ok(())
     }
@@ -87,6 +123,7 @@ impl Preferences {
 
 struct SettingsEditor {
     draft: Preferences,
+    show_history: bool,
     recording: Option<&'static Shortcut>,
     error: Option<String>,
     focus_guard: Option<Subscription>,
@@ -94,6 +131,80 @@ struct SettingsEditor {
 }
 
 impl SettingsEditor {
+    fn history_panel(&self, cx: &mut Context<Self>) -> AnyElement {
+        let history = &self.draft.history;
+        let theme = cx.theme();
+        div()
+            .id("history-settings")
+            .flex_1()
+            .min_w_0()
+            .px_6()
+            .py_4()
+            .flex()
+            .flex_col()
+            .gap_3()
+            .overflow_y_scroll()
+            .child(div().text_size(px(20.)).font_semibold().child("History & privacy"))
+            .child(
+                Checkbox::new("record-recent")
+                    .label("Remember recent files")
+                    .checked(history.recent_enabled)
+                    .on_click(cx.listener(|editor, checked: &bool, _, cx| {
+                        editor.draft.history.recent_enabled = *checked;
+                        cx.notify();
+                    })),
+            )
+            .child(
+                div().flex().items_center().gap_2()
+                    .child(div().text_sm().child("Maximum recent files"))
+                    .child(
+                        Button::new("fewer-recent").small().label("−")
+                            .disabled(!history.recent_enabled || history.recent_limit == 1)
+                            .on_click(cx.listener(|editor, _, _, cx| {
+                                editor.draft.history.recent_limit -= 1;
+                                cx.notify();
+                            })),
+                    )
+                    .child(div().min_w(px(22.)).text_sm().child(history.recent_limit.to_string()))
+                    .child(
+                        Button::new("more-recent").small().label("+")
+                            .disabled(!history.recent_enabled || history.recent_limit == RECENT_LIMIT)
+                            .on_click(cx.listener(|editor, _, _, cx| {
+                                editor.draft.history.recent_limit += 1;
+                                cx.notify();
+                            })),
+                    ),
+            )
+            .child(
+                Checkbox::new("clear-history-on-exit")
+                    .label("Clear all document history on exit")
+                    .checked(history.clear_on_exit)
+                    .on_click(cx.listener(|editor, checked: &bool, _, cx| {
+                        editor.draft.history.clear_on_exit = *checked;
+                        cx.notify();
+                    })),
+            )
+            .child(
+                Checkbox::new("private-reading")
+                    .label("Private reading")
+                    .checked(history.private_reading)
+                    .on_click(cx.listener(|editor, checked: &bool, _, cx| {
+                        editor.draft.history.private_reading = *checked;
+                        cx.notify();
+                    })),
+            )
+            .child(div().text_sm().text_color(theme.muted_foreground).child(
+                "Private reading skips recent files, reading positions and session history for documents opened in this mode.",
+            ))
+            .child(div().text_sm().text_color(theme.muted_foreground).child(
+                "Use the Recent menu to clear each type of history separately.",
+            ))
+            .when_some(self.error.clone(), |panel, error| {
+                panel.child(div().text_sm().text_color(theme.danger).child(error))
+            })
+            .into_any_element()
+    }
+
     fn record(&mut self, shortcut: &'static Shortcut, key: &Keystroke, cx: &mut Context<Self>) {
         let modifiers_only = matches!(
             key.key.as_str(),
@@ -222,21 +333,24 @@ impl Render for SettingsEditor {
                     .bg(theme.muted)
                     .border_r_1()
                     .border_color(theme.border)
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .h(px(34.))
-                            .px_3()
-                            .rounded(theme.radius)
-                            .bg(theme.accent.blend(theme.primary.opacity(0.10)))
-                            .text_color(theme.accent_foreground)
-                            .text_sm()
-                            .font_medium()
-                            .child("Shortcuts"),
-                    ),
+                    .flex()
+                    .flex_col()
+                    .gap_1()
+                    .children([(false, "Shortcuts"), (true, "History & privacy")].map(|(show_history, label)| {
+                        Button::new(label).ghost().w_full().justify_start()
+                            .when(self.show_history == show_history, |button| button.bg(theme.accent))
+                            .label(label)
+                            .on_click(cx.listener(move |editor, _, _, cx| {
+                                editor.show_history = show_history;
+                                editor.recording = None;
+                                editor.error = None;
+                                cx.notify();
+                            }))
+                    })),
             )
-            .child(
+            .child(if self.show_history {
+                self.history_panel(cx)
+            } else {
                 div()
                     .flex()
                     .flex_col()
@@ -289,8 +403,9 @@ impl Render for SettingsEditor {
                                     .child("Tab / Shift + Tab moves focus. Esc dismisses. In spreadsheets, arrows move cells and Shift + arrows extend the selection."),
                             )
                             .overflow_y_scrollbar(),
-                    ),
-            )
+                    )
+                    .into_any_element()
+            })
     }
 }
 
@@ -303,6 +418,7 @@ impl Viewer {
         let viewer = cx.entity().downgrade();
         let editor = cx.new(|_| SettingsEditor {
             draft: self.preferences.clone(),
+            show_history: false,
             recording: None,
             error: None,
             keystrokes: None,
@@ -323,6 +439,7 @@ impl Viewer {
                     if viewer.preferences != draft {
                         draft.save(&viewer.paths.config)?;
                         shortcuts::install(&draft.shortcuts, cx);
+                        viewer.apply_history_preferences(&draft.history, cx);
                         viewer.preferences = draft;
                         cx.notify();
                     }
@@ -335,7 +452,7 @@ impl Viewer {
                         tracing::warn!(%error, "Cannot save application preferences");
                         apply_editor.update(cx, |editor, cx| {
                             editor.error =
-                                Some("Could not save shortcuts. Try Apply again.".into());
+                                Some("Could not save preferences. Try Apply again.".into());
                             cx.notify();
                         });
                         false
@@ -514,6 +631,32 @@ mod tests {
 
         Preferences::default().save(path).unwrap();
         assert!(Preferences::load(path).shortcuts.is_empty());
+    }
+
+    #[test]
+    fn history_preferences_round_trip_and_legacy_shortcuts_still_load() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path();
+        std::fs::write(
+            path.join(super::SHORTCUTS_FILE),
+            r#"{"next_page":"ctrl-n"}"#,
+        )
+        .unwrap();
+        let mut preferences = Preferences::load(path);
+        assert_eq!(
+            preferences
+                .shortcuts
+                .get("next_page")
+                .and_then(|key| key.as_deref()),
+            Some("ctrl-n")
+        );
+        assert!(preferences.history.recent_enabled);
+        preferences.history.private_reading = true;
+        preferences.history.recent_enabled = false;
+        preferences.history.clear_on_exit = true;
+        preferences.history.recent_limit = 11;
+        preferences.save(path).unwrap();
+        assert!(Preferences::load(path) == preferences);
     }
 
     #[test]

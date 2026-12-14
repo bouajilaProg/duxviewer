@@ -1,4 +1,4 @@
-use crate::app::Viewer;
+use crate::{app::Viewer, core::services::history::HistoryScope};
 use gpui::{prelude::*, *};
 use gpui_component::button::{Button, ButtonCustomVariant, ButtonVariants};
 use gpui_component::{ActiveTheme, Disableable};
@@ -31,7 +31,7 @@ fn file_badge(path: &Path) -> impl IntoElement {
 }
 
 impl Viewer {
-    fn recent_files(&self, content_width: f32, cx: &mut Context<Self>) -> Div {
+    fn recent_list(&self, content_width: f32, cx: &mut Context<Self>) -> Div {
         let mut recent_files = div()
             .w(px(content_width))
             .min_w_0()
@@ -52,17 +52,14 @@ impl Viewer {
                     .child(
                         Button::new("clear-history")
                             .ghost()
-                            .label("Clear history")
-                            .disabled(self.history.entries.is_empty())
+                            .label("Clear recent files")
+                            .disabled(self.recent_files().is_empty())
                             .on_click(cx.listener(|this, _, _, cx| {
-                                if let Err(error) = this.history.clear() {
-                                    this.show_notice(format!("{error:#}"), cx);
-                                }
-                                cx.notify();
+                                this.clear_history(HistoryScope::Recent, cx);
                             })),
                     ),
             )
-            .when(self.history.entries.is_empty(), |list| {
+            .when(self.recent_files().is_empty(), |list| {
                 list.child(
                     div()
                         .py_2()
@@ -71,14 +68,7 @@ impl Viewer {
                         .child("No recent documents."),
                 )
             });
-        for (index, recent) in self
-            .history
-            .entries
-            .iter()
-            .take(crate::core::services::history::MAX_RECENT)
-            .enumerate()
-        {
-            let path = recent.path.clone();
+        for (index, path) in self.recent_files().iter().cloned().enumerate() {
             let remove = path.clone();
             let name = path
                 .file_name()
@@ -144,7 +134,7 @@ impl Viewer {
                             .flex_none()
                             .label("Remove")
                             .on_click(cx.listener(move |this, _, _, cx| {
-                                if let Err(error) = this.history.remove(&remove) {
+                                if let Err(error) = this.history.remove_recent(&remove) {
                                     this.show_notice(format!("{error:#}"), cx);
                                 }
                                 cx.notify();
@@ -220,7 +210,7 @@ impl Viewer {
                         div()
                             .mt_3()
                             .w_full()
-                            .child(self.recent_files(content_width, cx)),
+                            .child(self.recent_list(content_width, cx)),
                     ),
             )
             .into_any_element()

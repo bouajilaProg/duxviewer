@@ -10,6 +10,7 @@ pub enum Format {
     Excel,
     Csv,
     PlainText,
+    Binary,
 }
 
 #[derive(Clone, Debug)]

@@ -27,10 +27,11 @@ fn main() -> std::process::ExitCode {
 }
 
 fn run() -> anyhow::Result<()> {
+    use core::document::opened::OpenMode;
     let arguments: Vec<_> = std::env::args_os().skip(1).collect();
     match arguments.first().and_then(|s| s.to_str()) {
         Some("--help" | "-h") => println!(
-            "DuxViewer - local read-only document viewer\n\nUsage: duxviewer [FILE]\n       duxviewer --inspect FILE\n       duxviewer --log-dir\n       duxviewer --version\n\nFormats: PDF, DOC, DOCX, XLS, XLSX, CSV\nRUST_LOG overrides log verbosity. Terminal and rotating file logging are enabled by default."
+            "DuxViewer - local read-only document viewer\n\nUsage: duxviewer [FILE]\n       duxviewer --text FILE\n       duxviewer --binary FILE\n       duxviewer --inspect FILE\n       duxviewer --log-dir\n       duxviewer --version\n\nFormats: PDF, DOC, DOCX, XLS, XLSX, CSV and text or binary previews\nRUST_LOG overrides log verbosity. Terminal and rotating file logging are enabled by default."
         ),
         Some("--version" | "-V") => println!("duxviewer {}", env!("CARGO_PKG_VERSION")),
         Some("--log-dir") => println!(
@@ -59,6 +60,15 @@ fn run() -> anyhow::Result<()> {
                 )?
             );
         }
+        Some(flag @ ("--text" | "--binary")) => {
+            anyhow::ensure!(arguments.len() == 2, "Usage: duxviewer {flag} FILE");
+            let mode = if flag == "--text" {
+                OpenMode::Text
+            } else {
+                OpenMode::Binary
+            };
+            app::run(Some((std::path::PathBuf::from(&arguments[1]), mode)));
+        }
         Some(flag) if flag.starts_with('-') => {
             anyhow::bail!("Unknown option. Run duxviewer --help for usage.")
         }
@@ -67,7 +77,11 @@ fn run() -> anyhow::Result<()> {
                 arguments.len() <= 1,
                 "Open one document at a time. Run duxviewer --help for usage."
             );
-            app::run(arguments.first().map(std::path::PathBuf::from));
+            app::run(
+                arguments
+                    .first()
+                    .map(|path| (std::path::PathBuf::from(path), OpenMode::Auto)),
+            );
         }
     }
     Ok(())

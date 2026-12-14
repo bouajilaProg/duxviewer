@@ -25,29 +25,50 @@ pub struct OpenedDocument {
     pub engine: Engine,
     pub format: Format,
 }
+#[derive(Clone, Copy, Default)]
+pub enum OpenMode {
+    #[default]
+    Auto,
+    Text,
+    Binary,
+}
+
 impl OpenedDocument {
     pub fn open(path: &Path, delimiter: Option<u8>) -> Result<Self> {
-        match Self::open_document(path, delimiter) {
-            Ok(document) => Ok(document),
-            Err(error) => {
-                if !path.is_file() {
-                    return Err(error);
-                }
-                match PlainText::open(path) {
-                    Ok(text) => Ok(Self {
-                        engine: Engine::PlainText(text),
-                        format: Format::PlainText,
-                    }),
-                    Err(_) => Err(error),
-                }
-            }
+        Self::open_as(path, delimiter, OpenMode::Auto)
+    }
+
+    pub fn open_as(path: &Path, delimiter: Option<u8>, mode: OpenMode) -> Result<Self> {
+        match mode {
+            OpenMode::Text => Ok(Self::preview(
+                Format::PlainText,
+                PlainText::open_explicit(path)?,
+            )),
+            OpenMode::Binary => Ok(Self::preview(Format::Binary, PlainText::open_binary(path)?)),
+            OpenMode::Auto => match detect(path) {
+                Ok(Format::PlainText) | Err(_) => match PlainText::open(path) {
+                    Ok(text) => Ok(Self::preview(Format::PlainText, text)),
+                    Err(_) => Ok(Self::preview(Format::Binary, PlainText::open_binary(path)?)),
+                },
+                Ok(format) => Self::open_document(path, delimiter, format).or_else(|error| {
+                    PlainText::open(path)
+                        .map(|text| Self::preview(Format::PlainText, text))
+                        .map_err(|_| error)
+                }),
+            },
         }
     }
 
-    fn open_document(path: &Path, delimiter: Option<u8>) -> Result<Self> {
-        let format = detect(path)?;
+    fn preview(format: Format, text: PlainText) -> Self {
+        Self {
+            engine: Engine::PlainText(text),
+            format,
+        }
+    }
+
+    fn open_document(path: &Path, delimiter: Option<u8>, format: Format) -> Result<Self> {
         let engine = match format {
-            Format::PlainText => Engine::PlainText(PlainText::open(path)?),
+            Format::PlainText | Format::Binary => unreachable!("Handled by open_as"),
             Format::Pdf => Engine::Pdf(PdfDocument::open(path)?),
             Format::Word => Engine::Word(WordDocument::open(path)?),
             Format::Csv => Engine::Csv(CsvDocument::open(
@@ -188,7 +209,7 @@ mod tests {
         }
     }
     #[test]
-    fn readable_text_falls_back_and_binary_keeps_the_format_error() {
+    fn fallback_and_explicit_previews_preserve_source_bytes() {
         let directory = tempfile::tempdir().unwrap();
         let text = directory.path().join("notes.pdf");
         std::fs::write(&text, "Read-only notes 🦆").unwrap();
@@ -204,7 +225,28 @@ mod tests {
 
         let binary = directory.path().join("archive.dat");
         std::fs::write(&binary, b"header\0body").unwrap();
-        assert!(OpenedDocument::open(&binary, None).is_err());
+        let document = OpenedDocument::open(&binary, None).unwrap();
+        assert_eq!(document.format, Format::Binary);
+        assert!(
+            document
+                .plain_text()
+                .unwrap()
+                .contents
+                .contains("68 65 61 64 65 72 00")
+        );
+        assert_eq!(
+            OpenedDocument::open_as(&binary, None, OpenMode::Text)
+                .unwrap()
+                .format,
+            Format::PlainText
+        );
+        assert_eq!(
+            OpenedDocument::open_as(&text, None, OpenMode::Binary)
+                .unwrap()
+                .format,
+            Format::Binary
+        );
+        assert_eq!(std::fs::read(binary).unwrap(), b"header\0body");
     }
 
     #[test]

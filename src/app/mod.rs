@@ -1,7 +1,10 @@
 use crate::core::document::opened::OpenedDocument;
 use crate::core::document::{Format, PageSize, Sheet};
 use crate::core::services::folder;
-use crate::core::services::{history::History, paths::AppPaths};
+use crate::core::services::{
+    history::{History, HistoryScope, ReadingPosition},
+    paths::AppPaths,
+};
 use gpui::{prelude::*, *};
 use gpui_component::input::{Input, InputState};
 use gpui_component::menu::{DropdownMenu, PopupMenuItem};
@@ -19,8 +22,9 @@ mod search;
 mod settings;
 mod shortcuts;
 mod theme;
+use crate::core::document::opened::OpenMode;
 use search::SearchUi;
-use settings::Preferences;
+use settings::{HistoryPreferences, Preferences};
 use std::{borrow::Cow, path::PathBuf};
 use theme::{BUNDLED_THEMES, BundledTheme};
 
@@ -35,6 +39,10 @@ const APP_ASSETS: &[(&str, &[u8])] = &[
     (
         "icons/arrow-right.svg",
         include_bytes!("../../assets/icons/arrow-right.svg"),
+    ),
+    (
+        "icons/check.svg",
+        include_bytes!("../../assets/icons/check.svg"),
     ),
     (
         "icons/fit-width.svg",
@@ -68,6 +76,11 @@ actions!(
     duxviewer,
     [
         Open,
+        OpenAsText,
+        OpenAsBinary,
+        ClearRecentFiles,
+        ClearReadingPositions,
+        ClearSessionHistory,
         PreviousFile,
         NextFile,
         Home,
@@ -118,6 +131,9 @@ impl AssetSource for Assets {
 
 pub struct Viewer {
     pub history: History,
+    document_private: bool,
+    position_revision: Option<u64>,
+    history_finished: bool,
     pub paths: AppPaths,
     pub current: Option<PathBuf>,
     window: AnyWindowHandle,
@@ -177,6 +193,9 @@ impl Viewer {
             sheet_options_visible: false,
             preferences,
             history: History::load(&paths.state),
+            document_private: false,
+            position_revision: None,
+            history_finished: false,
             paths,
             current: None,
             document: None,
@@ -506,16 +525,25 @@ impl Viewer {
         cx.notify();
     }
     pub fn open_dialog(&mut self, cx: &mut Context<Self>) {
+        self.open_dialog_as(OpenMode::Auto, cx);
+    }
+
+    fn open_dialog_as(&mut self, mode: OpenMode, cx: &mut Context<Self>) {
+        let prompt = match mode {
+            OpenMode::Auto => "Open document",
+            OpenMode::Text => "Open as text",
+            OpenMode::Binary => "Open as binary",
+        };
         let task = cx.prompt_for_paths(PathPromptOptions {
             files: true,
             directories: false,
             multiple: false,
-            prompt: Some("Open document".into()),
+            prompt: Some(prompt.into()),
         });
         cx.spawn(async move |this, cx| match task.await {
             Ok(Ok(Some(paths))) => {
                 if let Some(path) = paths.into_iter().next() {
-                    let _ = this.update(cx, |this, cx| this.open_path(path, cx));
+                    let _ = this.update(cx, |this, cx| this.load_path_as(path, None, mode, cx));
                 }
             }
             Ok(Err(error)) => {
@@ -530,8 +558,26 @@ impl Viewer {
     pub fn open_path(&mut self, path: PathBuf, cx: &mut Context<Self>) {
         self.load_path(path, None, cx);
     }
-    pub fn load_path(&mut self, path: PathBuf, delimiter: Option<u8>, cx: &mut Context<Self>) {
+    pub(super) fn load_path(
+        &mut self,
+        path: PathBuf,
+        delimiter: Option<u8>,
+        cx: &mut Context<Self>,
+    ) {
+        self.load_path_as(path, delimiter, OpenMode::Auto, cx);
+    }
+
+    fn load_path_as(
+        &mut self,
+        path: PathBuf,
+        delimiter: Option<u8>,
+        mode: OpenMode,
+        cx: &mut Context<Self>,
+    ) {
         self.save_position();
+        let private = self.preferences.history.private_reading
+            || (delimiter.is_some() && self.document_private);
+        let state = self.paths.state.clone();
         self.neighbor_task = None;
         let generation = self.generation;
         self.loading = true;
@@ -540,29 +586,34 @@ impl Viewer {
             .unwrap_or(path.as_os_str())
             .to_string_lossy()
             .into_owned();
-        let recent = self.history.entries.clone();
         let worker = cx.background_executor().spawn(async move {
             let started = std::time::Instant::now();
             let path = path.canonicalize()?;
-            let mut document = OpenedDocument::open(&path, delimiter)?;
-            let saved = recent.into_iter().find(|entry| entry.path == path);
+            let mut document = OpenedDocument::open_as(&path, delimiter, mode)?;
+            let history = (!private).then(|| History::load(&state));
+            let saved = history.as_ref().and_then(|history| history.position(&path).cloned());
+            let revision = history.as_ref().map(History::position_revision);
             if let Some(saved) = &saved && document.format == Format::Excel {
                 document.switch_sheet(saved.sheet.min(document.sheets().len().saturating_sub(1)))?;
             }
-            let files = folder::scan(&path).unwrap_or_else(|error| { tracing::warn!(%error, "Folder navigation unavailable"); Vec::new() });
+            let files = folder::scan(&path).unwrap_or_else(|error| {
+                if !private {
+                    tracing::warn!(%error, "Folder navigation unavailable");
+                }
+                Vec::new()
+            });
             tracing::info!(elapsed_ms = started.elapsed().as_millis() as u64, format = ?document.format, "Document opened");
-            anyhow::Ok((document, path, files, saved))
+            anyhow::Ok((document, path, files, saved, revision))
         });
-        self.load_task =
-            Some(cx.spawn(async move |this, cx| {
-                let result = worker.await;
-                let _ = this.update(cx, |this, cx| {
+        self.load_task = Some(cx.spawn(async move |this, cx| {
+            let result = worker.await;
+            let _ = this.update(cx, |this, cx| {
                 if this.generation != generation {
                     return;
                 }
                 this.loading = false;
                 match result {
-                    Ok((document, path, files, saved)) => {
+                    Ok((document, path, files, saved, revision)) => {
                         this.clear_document_selection();
                         this.search.cancel();
                         this.generation += 1;
@@ -589,12 +640,20 @@ impl Viewer {
                             if text.contents.is_empty() {
                                 return "This file is empty.".into();
                             }
-                            let fence = "~".repeat(1 + text.contents.split(|ch| ch != '~')
-                                .map(str::len).max().unwrap_or(0).max(2));
-                            let header = if text.truncated {
-                                "Plain-text preview · first 256 KiB\n\n"
-                            } else {
-                                ""
+                            let fence = "~".repeat(
+                                1 + text
+                                    .contents
+                                    .split(|ch| ch != '~')
+                                    .map(str::len)
+                                    .max()
+                                    .unwrap_or(0)
+                                    .max(2),
+                            );
+                            let header = match (document.format, text.truncated) {
+                                (Format::Binary, true) => "Binary preview · first 4 KiB\n\n",
+                                (Format::Binary, false) => "Binary preview\n\n",
+                                (_, true) => "Plain-text preview · first 256 KiB\n\n",
+                                _ => "",
                             };
                             format!("{header}{fence}\n{}\n{fence}", text.contents).into()
                         });
@@ -626,23 +685,30 @@ impl Viewer {
                                 cx.notify();
                             },
                         ));
-                        if let Err(error) = this.history.touch(&path) {
-                            tracing::warn!(%error, "History could not be saved");
+                        this.document_private = private;
+                        this.position_revision = revision;
+                        if !private {
+                            let preferences = &this.preferences.history;
+                            let limit = preferences
+                                .recent_enabled
+                                .then_some(preferences.recent_limit);
+                            if let Err(error) = this.history.touch(&path, limit) {
+                                tracing::warn!(%error, "History could not be saved");
+                            }
                         }
                         this.current = Some(path);
                         this.document = Some(Arc::new(Mutex::new(document)));
                     }
                     Err(error) => {
-                        this.show_document_error(
-                            format!("Cannot open {filename}: {error}."),
-                            cx,
-                        );
-                        tracing::warn!(error = %format_args!("{error:#}"), "Cannot open document");
+                        this.show_document_error(format!("Cannot open {filename}: {error}."), cx);
+                        if !private {
+                            tracing::warn!(error = %format_args!("{error:#}"), "Cannot open document");
+                        }
                     }
                 }
                 cx.notify();
             });
-            }));
+        }));
         cx.notify();
     }
 }
@@ -664,6 +730,21 @@ impl Render for Viewer {
             })
             .track_focus(&self.focus)
             .on_action(cx.listener(|this, _: &Open, _, cx| this.open_dialog(cx)))
+            .on_action(
+                cx.listener(|this, _: &OpenAsText, _, cx| this.open_dialog_as(OpenMode::Text, cx)),
+            )
+            .on_action(cx.listener(|this, _: &OpenAsBinary, _, cx| {
+                this.open_dialog_as(OpenMode::Binary, cx)
+            }))
+            .on_action(cx.listener(|this, _: &ClearRecentFiles, _, cx| {
+                this.clear_history(HistoryScope::Recent, cx)
+            }))
+            .on_action(cx.listener(|this, _: &ClearReadingPositions, _, cx| {
+                this.clear_history(HistoryScope::Positions, cx)
+            }))
+            .on_action(cx.listener(|this, _: &ClearSessionHistory, _, cx| {
+                this.clear_history(HistoryScope::Session, cx)
+            }))
             .on_action(cx.listener(|this, _: &PreviousFile, _, cx| this.neighbor(-1, cx)))
             .on_action(cx.listener(|this, _: &NextFile, _, cx| this.neighbor(1, cx)))
             .on_action(cx.listener(|this, _: &Home, _, cx| this.home(cx)))
@@ -698,7 +779,7 @@ impl Render for Viewer {
                 this.clear_search(window, cx);
             }))
             .on_action(cx.listener(|this, _: &Quit, window, _| {
-                this.save_position();
+                this.finish_history();
                 window.remove_window();
             }))
             .on_action(cx.listener(|this, _: &Find, window, cx| this.open_search(window, cx)))
@@ -822,32 +903,82 @@ impl Viewer {
         });
     }
 
-    pub fn save_position(&mut self) {
-        if self.loading || self.document.is_none() {
+    pub(crate) fn recent_files(&self) -> &[PathBuf] {
+        if self.preferences.history.recent_enabled {
+            let entries = self.history.recent();
+            &entries[..entries.len().min(self.preferences.history.recent_limit)]
+        } else {
+            &[]
+        }
+    }
+
+    pub(crate) fn clear_history(&mut self, scope: HistoryScope, cx: &mut Context<Self>) {
+        match self.history.clear(scope) {
+            Ok(()) => {
+                if matches!(scope, HistoryScope::Positions) {
+                    self.position_revision = None;
+                    self.load_task = None;
+                    self.loading = false;
+                }
+            }
+            Err(error) => self.show_notice(format!("Cannot clear history: {error:#}"), cx),
+        }
+        cx.notify();
+    }
+
+    fn apply_history_preferences(
+        &mut self,
+        preferences: &HistoryPreferences,
+        cx: &mut Context<Self>,
+    ) {
+        if preferences.private_reading && !self.preferences.history.private_reading {
+            self.document_private = true;
+            self.position_revision = None;
+            self.load_task = None;
+            self.loading = false;
+        }
+        if let Err(error) = self.history.trim_recent(preferences.recent_limit) {
+            self.show_notice(format!("Cannot apply the recent-file limit: {error:#}"), cx);
+        }
+    }
+
+    fn save_position(&mut self) {
+        if self.pages.is_empty() && self.sheets.is_empty() {
             return;
         }
-        if let Some(path) = &self.current
-            && let Some(entry) = self
-                .history
-                .entries
-                .iter_mut()
-                .find(|entry| &entry.path == path)
-        {
-            entry.page = self.page;
-            entry.sheet = self.active_sheet;
-            entry.row = self.row;
-            entry.column = self.column;
-            entry.zoom = self.zoom;
-            entry.fit = self.fit;
-            if let Err(error) = self.history.save() {
+        if let (Some(path), Some(revision)) = (&self.current, self.position_revision) {
+            let position = ReadingPosition {
+                page: self.page,
+                sheet: self.active_sheet,
+                row: self.row,
+                column: self.column,
+                zoom: self.zoom,
+                fit: self.fit,
+            };
+            if let Err(error) = self.history.set_position(path, revision, position) {
                 tracing::warn!(%error, "Reading position could not be saved");
             }
         }
     }
+
+    fn finish_history(&mut self) {
+        if self.history_finished {
+            return;
+        }
+        self.history_finished = true;
+        if self.preferences.history.clear_on_exit {
+            if let Err(error) = self.history.clear_all() {
+                tracing::warn!(%error, "Document history could not be cleared on exit");
+            }
+        } else {
+            self.save_position();
+        }
+    }
 }
+
 impl Drop for Viewer {
     fn drop(&mut self) {
-        self.save_position();
+        self.finish_history();
         self.search.cancel();
     }
 }
@@ -874,13 +1005,13 @@ impl Viewer {
 
     fn menu_bar(&self, cx: &mut Context<Self>) -> AnyElement {
         let viewer = cx.entity().downgrade();
-        let recent_files: Vec<_> = self
-            .history
-            .entries
-            .iter()
-            .take(crate::core::services::history::MAX_RECENT)
-            .map(|entry| entry.path.clone())
-            .collect();
+        let recent_files = self.recent_files().to_vec();
+        let session_files = self.history.session().to_vec();
+        let recent_enabled = self.preferences.history.recent_enabled;
+        let private = self.preferences.history.private_reading;
+        let has_recents = !self.history.recent().is_empty();
+        let has_positions = self.history.has_positions();
+        let has_session = !session_files.is_empty();
         let file_focus = self.focus.clone();
         let recent_focus = self.focus.clone();
         let view_focus = self.focus.clone();
@@ -926,6 +1057,8 @@ impl Viewer {
                     .dropdown_menu(move |menu, _, _| {
                         menu.action_context(file_focus.clone())
                             .menu("Open document…", Box::new(Open))
+                            .menu("Open as text…", Box::new(OpenAsText))
+                            .menu("Open as binary…", Box::new(OpenAsBinary))
                             .menu("Home", Box::new(Home))
                             .menu_with_disabled("Copy file path", Box::new(CopyFilePath), !has_file)
                             .separator()
@@ -938,10 +1071,10 @@ impl Viewer {
                     .small()
                     .compact()
                     .label("Recent")
-                    .dropdown_menu(move |menu, _, _| {
+                    .dropdown_menu(move |menu, window, cx| {
                         let mut menu = menu.action_context(recent_focus.clone());
                         if recent_files.is_empty() {
-                            return menu.label("No recent files yet");
+                            menu = menu.label(if recent_enabled { "No recent files yet" } else { "Recent files are disabled" });
                         }
                         for path in &recent_files {
                             let name = path
@@ -956,7 +1089,27 @@ impl Viewer {
                                     viewer.update(cx, |this, cx| this.open_path(path.clone(), cx));
                             }));
                         }
-                        menu
+                        let viewer = viewer.clone();
+                        let session_files = session_files.clone();
+                        menu.separator()
+                            .submenu("Session files", window, cx, move |mut menu, _, _| {
+                                if session_files.is_empty() {
+                                    return menu.label("No session files yet");
+                                }
+                                for path in &session_files {
+                                    let name = path.file_name().unwrap_or(path.as_os_str()).to_string_lossy().into_owned();
+                                    let path = path.clone();
+                                    let viewer = viewer.clone();
+                                    menu = menu.item(PopupMenuItem::new(name).on_click(move |_, _, cx| {
+                                        let _ = viewer.update(cx, |this, cx| this.open_path(path.clone(), cx));
+                                    }));
+                                }
+                                menu
+                            })
+                            .separator()
+                            .menu_with_disabled("Clear recent files", Box::new(ClearRecentFiles), !has_recents)
+                            .menu_with_disabled("Clear saved reading positions", Box::new(ClearReadingPositions), !has_positions && !has_file)
+                            .menu_with_disabled("Clear session history", Box::new(ClearSessionHistory), !has_session)
                     }),
             )
             .child(
@@ -1022,6 +1175,15 @@ impl Viewer {
                             .menu("Copy log path", Box::new(CopyLogPath))
                     }),
             );
+        let bar = bar.when(private, |bar| {
+            bar.child(
+                div()
+                    .px_2()
+                    .text_sm()
+                    .text_color(cx.theme().muted_foreground)
+                    .child("Private reading"),
+            )
+        });
         #[cfg(feature = "dev-build")]
         let bar = bar.child(
             div()
@@ -1162,7 +1324,7 @@ impl Viewer {
     }
 }
 
-pub fn run(initial_path: Option<PathBuf>) {
+pub fn run(initial_path: Option<(PathBuf, OpenMode)>) {
     let paths = match AppPaths::discover() {
         Ok(paths) => paths,
         Err(error) => {
@@ -1216,8 +1378,13 @@ pub fn run(initial_path: Option<PathBuf>) {
                     window.set_window_title("DuxViewer");
                     let viewer = cx.new(|cx| {
                         let mut viewer = Viewer::new(paths, preferences, window, cx);
-                        if let Some(path) = initial_path {
-                            viewer.open_path(path, cx);
+                        cx.on_app_quit(|viewer: &mut Viewer, _| {
+                            viewer.finish_history();
+                            std::future::ready(())
+                        })
+                        .detach();
+                        if let Some((path, mode)) = initial_path {
+                            viewer.load_path_as(path, None, mode, cx);
                         }
                         viewer
                     });
