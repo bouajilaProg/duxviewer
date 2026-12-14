@@ -22,6 +22,7 @@ docboss-render = { git = "https://github.com/4thel00z/docboss", rev = "2bf47d5a9
 docboss-layout = { git = "https://github.com/4thel00z/docboss", rev = "2bf47d5a96286e412424f4b2eb7d2eff41855418" }
 directories = "6"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+markdown = "=1.0.0"
 natord = "1"
 open = "5"
 resvg = { version = "=0.45.1", default-features = false }
@@ -32,11 +33,14 @@ tempfile = "3"
 tracing = "0.1"
 tracing-appender = "0.2"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
+unicode-bidi = "=0.3.18"
 
 # GPUI 0.2.2 uses xattr 0.2 through zed-async-tar. Linux libc removed
 # the deprecated ENOATTR alias; keep the upstream crate with that fix only.
 [patch.crates-io]
 xattr = { path = "vendor/xattr" }
+# Preserve selected whitespace when copying rendered Markdown.
+gpui-component = { path = "vendor/gpui-component" }
 
 [profile.dev]
 debug = 0

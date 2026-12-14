@@ -1,0 +1,15 @@
+1
+00:00:00,000 --> 00:00:09,000
+Markdown, plain text, PDF, and Word. Select what you need. Here, copy the code with its indentation.
+
+2
+00:00:09,000 --> 00:00:18,000
+Next, a plain-text log. Select the detail line and copy it. The leading spaces come along.
+
+3
+00:00:18,000 --> 00:00:27,000
+In the PDF, drag across a sentence. Copy the selected text straight into your notes.
+
+4
+00:00:27,000 --> 00:00:36,000
+The same in Word. Select a sentence and copy it. Four formats, one reading flow. DuxViewer.

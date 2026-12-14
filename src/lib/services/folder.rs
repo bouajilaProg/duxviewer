@@ -2,10 +2,13 @@ use anyhow::{Context, Result};
 use std::path::{Path, PathBuf};
 
 pub fn supported(path: &Path) -> bool {
+    if crate::core::backends::text::TextFormat::from_path(path).is_some() {
+        return true;
+    }
     path.extension().and_then(|e| e.to_str()).is_some_and(|e| {
         matches!(
             e.to_ascii_lowercase().as_str(),
-            "pdf" | "doc" | "docx" | "xls" | "xlsx" | "csv" | "txt" | "md" | "markdown"
+            "pdf" | "doc" | "docx" | "xls" | "xlsx" | "csv"
         )
     })
 }
@@ -47,11 +50,11 @@ mod tests {
     #[test]
     fn scan_excludes_subfolders_and_unsupported_files() {
         let temp = tempfile::tempdir().unwrap();
-        for name in ["a.PDF", "b.csv", "c.txt", "d.bin"] {
+        for name in ["a.PDF", "b.csv", "c.TXT", "d.Markdown", "e.bin"] {
             std::fs::write(temp.path().join(name), "").unwrap();
         }
         std::fs::create_dir(temp.path().join("fake.docx")).unwrap();
-        assert_eq!(scan(&temp.path().join("a.PDF")).unwrap().len(), 3);
+        assert_eq!(scan(&temp.path().join("a.PDF")).unwrap().len(), 4);
         assert!(scan(&temp.path().join("missing/a.pdf")).is_err());
     }
     #[test]

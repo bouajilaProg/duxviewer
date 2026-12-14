@@ -2,9 +2,11 @@
 
 [![GitHub stars](https://img.shields.io/github/stars/bouajilaProg/duxviewer?style=flat&logo=github)](https://github.com/bouajilaProg/duxviewer) [![Issues](https://img.shields.io/github/issues/bouajilaProg/duxviewer?style=flat&logo=github)](https://github.com/bouajilaProg/duxviewer/issues) [![License: MIT](https://img.shields.io/badge/license-MIT-brightgreen?style=flat)](LICENSE) [![Build Status](https://img.shields.io/github/actions/workflow/status/bouajilaProg/duxviewer/check.yml?branch=main&style=flat&logo=github)](https://github.com/bouajilaProg/duxviewer/actions/workflows/check.yml) [![Latest release](https://img.shields.io/github/v/release/bouajilaProg/duxviewer?style=flat&logo=github)](https://github.com/bouajilaProg/duxviewer/releases/latest) [![Rust](https://img.shields.io/badge/Rust-1.90%2B-orange?style=flat&logo=rust)](https://www.rust-lang.org/)
 
-DuxViewer is a local, read-only desktop viewer for PDF, Word, Excel, and CSV files. It runs offline on Linux and Windows x86_64.
+DuxViewer is a local, read-only desktop viewer for PDF, Word, Excel, CSV, Markdown, and TXT files. It runs offline on Linux and Windows x86_64.
 
 In PDF and Word documents, drag over text to select it, Shift-click to extend the selection, and press Ctrl+C to copy. Ctrl+A selects all document text; Escape clears the selection. Text selection requires an extractable text layer; scanned PDFs need OCR first.
+
+Open UTF-8 `.md`, `.markdown`, and `.txt` files. Markdown shows formatted headings, lists, and code. TXT shows literal text and indentation. Files larger than 128 KiB open in a paged source view. Use Find for matching line previews and Ctrl+C to copy selected text with its whitespace. Markdown links and image descriptions are displayed as text.
 
 Choose **View → Theme** to switch between Light, Dark, Catppuccin Mocha, and Tokyo Night. DuxViewer remembers your choice across restarts.
 

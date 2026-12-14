@@ -31,7 +31,7 @@ fn run() -> anyhow::Result<()> {
     let arguments: Vec<_> = std::env::args_os().skip(1).collect();
     match arguments.first().and_then(|s| s.to_str()) {
         Some("--help" | "-h") => println!(
-            "DuxViewer - local read-only document viewer\n\nUsage: duxviewer [FILE]\n       duxviewer --text FILE\n       duxviewer --binary FILE\n       duxviewer --inspect FILE\n       duxviewer --log-dir\n       duxviewer --version\n\nFormats: PDF, DOC, DOCX, XLS, XLSX, CSV and text or binary previews\nRUST_LOG overrides log verbosity. Terminal and rotating file logging are enabled by default."
+            "DuxViewer - local read-only document viewer\n\nUsage: duxviewer [FILE]\n       duxviewer --text FILE\n       duxviewer --binary FILE\n       duxviewer --inspect FILE\n       duxviewer --log-dir\n       duxviewer --version\n\nFormats: PDF, DOC, DOCX, XLS, XLSX, CSV, Markdown, TXT and text or binary previews\nRUST_LOG overrides log verbosity. Terminal and rotating file logging are enabled by default."
         ),
         Some("--version" | "-V") => println!("duxviewer {}", env!("CARGO_PKG_VERSION")),
         Some("--log-dir") => println!(
@@ -41,10 +41,21 @@ fn run() -> anyhow::Result<()> {
         Some("--inspect") => {
             anyhow::ensure!(arguments.len() == 2, "Usage: duxviewer --inspect FILE");
             let started = std::time::Instant::now();
-            let document = core::document::opened::OpenedDocument::open(
-                std::path::Path::new(&arguments[1]),
-                None,
-            )?;
+            let path = std::path::Path::new(&arguments[1]);
+            let document = core::document::opened::OpenedDocument::open(path, None)?;
+            if let (core::document::Format::Text(format), Some(text)) =
+                (document.format, document.text_document())
+            {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&serde_json::json!({
+                        "format": format!("{format:?}"),
+                        "text_bytes": text.byte_len,
+                        "elapsed_ms": started.elapsed().as_millis(),
+                    }))?
+                );
+                return Ok(());
+            }
             let pages = document.pages();
             let sheets = document.sheets();
             let rendered = if pages.is_empty() {

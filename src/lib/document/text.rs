@@ -5,6 +5,7 @@ use std::ops::Range;
 pub struct TextSpan {
     pub range: Range<usize>,
     pub bounds: SearchRect,
+    right_to_left: bool,
 }
 
 /// UTF-8 byte offsets always refer to this exact extracted text.
@@ -16,6 +17,15 @@ pub struct PageText {
 
 impl PageText {
     pub fn push(&mut self, text: &str, bounds: Option<SearchRect>) {
+        self.push_directional(text, bounds, false);
+    }
+
+    pub fn push_directional(
+        &mut self,
+        text: &str,
+        bounds: Option<SearchRect>,
+        right_to_left: bool,
+    ) {
         let start = self.text.len();
         self.text.push_str(text);
         if let Some(bounds) = bounds.filter(|b| {
@@ -29,6 +39,7 @@ impl PageText {
             self.spans.push(TextSpan {
                 range: start..self.text.len(),
                 bounds,
+                right_to_left,
             });
         }
     }
@@ -43,7 +54,8 @@ impl PageText {
             };
             distance(a).total_cmp(&distance(b))
         })?;
-        Some(if x < span.bounds.x + span.bounds.width / 2. {
+        let left_half = x < span.bounds.x + span.bounds.width / 2.;
+        Some(if left_half != span.right_to_left {
             span.range.start
         } else {
             span.range.end

@@ -1,6 +1,6 @@
 # 002 · Support Markdown and TXT files
 
-Status: Backlog
+Status: Implemented
 Priority: After ticket 001
 
 ## Request
@@ -28,4 +28,10 @@ Open and read Markdown and plain-text files in DuxViewer.
 - Verify Markdown structure and fenced code, TXT whitespace, text selection/copy and search.
 - Verify errors remain recoverable and existing PDF, Word and spreadsheet workflows continue to work.
 
-No implementation is requested for this ticket yet.
+## Result
+
+The shared reader backs desktop opening, folder navigation, and `--inspect`. It accepts UTF-8 with an optional BOM and reports invalid UTF-8 and NUL characters. It indexes larger files in bounded reads and loads one source page at a time.
+
+Markdown up to 128 KiB renders headings, lists, and code blocks. Larger Markdown files and TXT use the source view. Links and image descriptions appear as text, and embedded HTML is displayed literally. Find shows matching line previews. Ctrl+C preserves whitespace within the selection. Source selections stay within the current page.
+
+See [the demo script](../docs/demo-markdown-txt.md) for the intended recording once desktop support is ready.

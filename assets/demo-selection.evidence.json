@@ -1,0 +1,18 @@
+[
+  {
+    "format": "Markdown",
+    "copied": "    let topic = \"field notes\";\n    let ready = true;"
+  },
+  {
+    "format": "Plain text",
+    "copied": "    detail: keep the leading spaces"
+  },
+  {
+    "format": "PDF",
+    "copied": "Select the sentence you need."
+  },
+  {
+    "format": "Word",
+    "copied": "Select the sentence you need."
+  }
+]

@@ -1,0 +1,159 @@
+use crate::{app::Viewer, core::backends::text::TextDocument};
+use gpui::{prelude::*, *};
+use gpui_component::{
+    ActiveTheme, Disableable, Sizable,
+    button::{Button, ButtonVariants},
+    input::{Input, InputState},
+    text::TextView,
+};
+
+pub struct TextReader {
+    content: SharedString,
+    formatted: bool,
+    page: usize,
+    count: usize,
+    pending: bool,
+}
+
+impl TextReader {
+    pub fn open(document: &mut TextDocument) -> anyhow::Result<Self> {
+        let formatted = document.preview.is_some();
+        let content = match document.preview.take() {
+            Some(preview) => preview,
+            None => document.read_page(0)?,
+        };
+        Ok(Self {
+            content: content.into(),
+            formatted,
+            page: 0,
+            count: document.page_count(),
+            pending: false,
+        })
+    }
+}
+
+impl Viewer {
+    pub fn text_reader(
+        &self,
+        reader: &TextReader,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let key = SharedString::from(format!("text-reader-{}-{}", self.generation, reader.page));
+        let content = if reader.content.is_empty() {
+            div().p_6().child("This file is empty.").into_any_element()
+        } else if reader.formatted {
+            div()
+                .size_full()
+                .p_6()
+                .child(
+                    TextView::markdown(key, reader.content.clone(), window, cx)
+                        .selectable(true)
+                        .scrollable(true),
+                )
+                .into_any_element()
+        } else {
+            let state = window.use_keyed_state(key, cx, |window, cx| {
+                InputState::new(window, cx)
+                    .multi_line(true)
+                    .default_value(reader.content.clone())
+            });
+            div()
+                .size_full()
+                .p_4()
+                .font_family("monospace")
+                .child(Input::new(&state).h_full().appearance(false).disabled(true))
+                .into_any_element()
+        };
+        div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .bg(cx.theme().background)
+            .when(reader.count > 1, |this| {
+                this.child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .px_4()
+                        .py_1()
+                        .child(
+                            Button::new("previous-text-page")
+                                .small()
+                                .ghost()
+                                .label("Previous page")
+                                .disabled(reader.pending || reader.page == 0)
+                                .on_click(
+                                    cx.listener(|this, _, _, cx| this.move_text_page(-1, cx)),
+                                ),
+                        )
+                        .child(format!("Page {} of {}", reader.page + 1, reader.count))
+                        .child(
+                            Button::new("next-text-page")
+                                .small()
+                                .ghost()
+                                .label("Next page")
+                                .disabled(reader.pending || reader.page + 1 == reader.count)
+                                .on_click(cx.listener(|this, _, _, cx| this.move_text_page(1, cx))),
+                        ),
+                )
+            })
+            .child(div().flex_1().min_h_0().overflow_hidden().child(content))
+            .into_any_element()
+    }
+
+    pub fn move_text_page(&mut self, delta: isize, cx: &mut Context<Self>) {
+        if let Some(page) = self
+            .text_reader
+            .as_ref()
+            .and_then(|reader| reader.page.checked_add_signed(delta))
+        {
+            self.go_to_text_page(page, cx);
+        }
+    }
+
+    pub fn go_to_text_page(&mut self, page: usize, cx: &mut Context<Self>) {
+        let Some(reader) = &mut self.text_reader else {
+            return;
+        };
+        if reader.pending || page >= reader.count || page == reader.page {
+            return;
+        }
+        let Some(document) = self.document.clone() else {
+            return;
+        };
+        reader.pending = true;
+        cx.notify();
+        let generation = self.generation;
+        let worker = cx.background_executor().spawn(async move {
+            let mut document = document
+                .lock()
+                .map_err(|_| anyhow::anyhow!("Document worker failed"))?;
+            document
+                .text_document_mut()
+                .ok_or_else(|| anyhow::anyhow!("No text document"))?
+                .read_page(page)
+        });
+        cx.spawn(async move |this, cx| {
+            let result = worker.await;
+            let _ = this.update(cx, |this, cx| {
+                if generation != this.generation {
+                    return;
+                }
+                if let Some(reader) = &mut this.text_reader {
+                    reader.pending = false;
+                    match result {
+                        Ok(content) => {
+                            reader.page = page;
+                            reader.content = content.into();
+                        }
+                        Err(error) => this.show_notice(format!("Cannot load text page: {error:#}"), cx),
+                    }
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+}

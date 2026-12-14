@@ -11,6 +11,7 @@ pub enum Format {
     Csv,
     PlainText,
     Binary,
+    Text(crate::core::backends::text::TextFormat),
 }
 
 #[derive(Clone, Debug)]
@@ -111,6 +112,9 @@ pub fn column_label(mut index: usize) -> String {
 
 pub fn detect(path: &Path) -> Result<Format> {
     ensure!(path.is_file(), "File is missing or is not a regular file");
+    if let Some(format) = crate::core::backends::text::TextFormat::from_path(path) {
+        return Ok(Format::Text(format));
+    }
     let extension = path
         .extension()
         .and_then(|v| v.to_str())
@@ -150,8 +154,9 @@ pub fn detect(path: &Path) -> Result<Format> {
             Ok(Format::Excel)
         }
         "csv" => Ok(Format::Csv),
-        "txt" | "md" | "markdown" => Ok(Format::PlainText),
-        _ => bail!("Unsupported format. Open a PDF, DOC, DOCX, XLS, XLSX or CSV file."),
+        _ => bail!(
+            "Unsupported format. Open a PDF, DOC, DOCX, XLS, XLSX, CSV, Markdown or TXT file."
+        ),
     }
 }
 

@@ -3,3 +3,5 @@
 /vendor/pdfium/
 *.log
 .DS_Store
+
+/test-builds/

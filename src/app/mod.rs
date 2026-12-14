@@ -179,6 +179,7 @@ pub struct Viewer {
     pub text_pending: std::collections::HashSet<usize>,
     pub text_errors: std::collections::HashMap<usize, String>,
     pub search: SearchUi,
+    pub text_reader: Option<crate::pages::text::TextReader>,
     pub sheet_options_visible: bool,
     preferences: Preferences,
 }
@@ -190,6 +191,7 @@ impl Viewer {
         cx: &mut Context<Self>,
     ) -> Self {
         let viewer = Self {
+            text_reader: None,
             sheet_options_visible: false,
             preferences,
             history: History::load(&paths.state),
@@ -275,6 +277,10 @@ impl Viewer {
         viewer
     }
     pub fn move_page(&mut self, delta: isize, cx: &mut Context<Self>) {
+        if self.text_reader.is_some() {
+            self.move_text_page(delta, cx);
+            return;
+        }
         if let Some(page) = self
             .page
             .checked_add_signed(delta)
@@ -506,6 +512,7 @@ impl Viewer {
         }));
     }
     pub(crate) fn home(&mut self, cx: &mut Context<Self>) {
+        self.text_reader = None;
         self.clear_document_selection();
         self.save_position();
         self.search.cancel();
@@ -603,7 +610,11 @@ impl Viewer {
                 Vec::new()
             });
             tracing::info!(elapsed_ms = started.elapsed().as_millis() as u64, format = ?document.format, "Document opened");
-            anyhow::Ok((document, path, files, saved, revision))
+            let text_reader = document
+                .text_document_mut()
+                .map(crate::pages::text::TextReader::open)
+                .transpose()?;
+            anyhow::Ok((document, path, files, saved, revision, text_reader))
         });
         self.load_task = Some(cx.spawn(async move |this, cx| {
             let result = worker.await;
@@ -613,7 +624,7 @@ impl Viewer {
                 }
                 this.loading = false;
                 match result {
-                    Ok((document, path, files, saved, revision)) => {
+                    Ok((document, path, files, saved, revision, text_reader)) => {
                         this.clear_document_selection();
                         this.search.cancel();
                         this.generation += 1;
@@ -661,6 +672,7 @@ impl Viewer {
                         this.pages = document.pages();
                         this.sheets = document.sheets();
                         this.format = Some(document.format);
+                        this.text_reader = text_reader;
                         this.active_sheet = document.active_sheet();
                         if let Some(saved) = saved {
                             this.page = saved.page.min(this.pages.len().saturating_sub(1));
@@ -847,6 +859,8 @@ impl Render for Viewer {
                     .p_8()
                     .child("Opening document… You can open another file while this finishes.")
                     .into_any_element()
+                            } else if let Some(reader) = &self.text_reader {
+                                self.text_reader(reader, window, cx)
                             } else if let Some(text) = self.text_preview.clone() {
                                 div()
                                     .id(("plain-text-scroll", self.generation))

@@ -1,0 +1,8 @@
+SESSION LOG
+Demo document · Plain text
+
+09:00  Open the field guide
+09:01  Review the checklist
+    detail: keep the leading spaces
+09:02  Copy a useful line
+09:03  Continue to the PDF

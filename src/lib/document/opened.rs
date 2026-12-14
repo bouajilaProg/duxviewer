@@ -4,6 +4,7 @@ use crate::core::backends::{
     excel::{ExcelDocument, ExcelSheet},
     pdf::PdfDocument,
     plain_text::PlainText,
+    text::TextDocument,
     word::WordDocument,
 };
 use anyhow::{Result, bail};
@@ -11,6 +12,7 @@ use std::{ops::Range, path::Path};
 
 pub enum Engine {
     PlainText(PlainText),
+    Text(TextDocument),
     Pdf(PdfDocument),
     Word(WordDocument),
     Csv(CsvDocument),
@@ -46,16 +48,24 @@ impl OpenedDocument {
             )),
             OpenMode::Binary => Ok(Self::preview(Format::Binary, PlainText::open_binary(path)?)),
             OpenMode::Auto => match detect(path) {
-                Ok(Format::PlainText) | Err(_) => match PlainText::open(path) {
-                    Ok(text) => Ok(Self::preview(Format::PlainText, text)),
-                    Err(_) => Ok(Self::preview(Format::Binary, PlainText::open_binary(path)?)),
-                },
+                Ok(format @ Format::Text(_)) => {
+                    Self::open_document(path, delimiter, format)
+                        .or_else(|_| Self::fallback_preview(path))
+                }
+                Err(_) => Self::fallback_preview(path),
                 Ok(format) => Self::open_document(path, delimiter, format).or_else(|error| {
                     PlainText::open(path)
                         .map(|text| Self::preview(Format::PlainText, text))
                         .map_err(|_| error)
                 }),
             },
+        }
+    }
+
+    fn fallback_preview(path: &Path) -> Result<Self> {
+        match PlainText::open(path) {
+            Ok(text) => Ok(Self::preview(Format::PlainText, text)),
+            Err(_) => Ok(Self::preview(Format::Binary, PlainText::open_binary(path)?)),
         }
     }
 
@@ -69,6 +79,7 @@ impl OpenedDocument {
     fn open_document(path: &Path, delimiter: Option<u8>, format: Format) -> Result<Self> {
         let engine = match format {
             Format::PlainText | Format::Binary => unreachable!("Handled by open_as"),
+            Format::Text(format) => Engine::Text(TextDocument::open(path, format)?),
             Format::Pdf => Engine::Pdf(PdfDocument::open(path)?),
             Format::Word => Engine::Word(WordDocument::open(path)?),
             Format::Csv => Engine::Csv(CsvDocument::open(
@@ -94,6 +105,18 @@ impl OpenedDocument {
         }
     }
 
+    pub fn text_document(&self) -> Option<&TextDocument> {
+        match &self.engine {
+            Engine::Text(document) => Some(document),
+            _ => None,
+        }
+    }
+    pub fn text_document_mut(&mut self) -> Option<&mut TextDocument> {
+        match &mut self.engine {
+            Engine::Text(document) => Some(document),
+            _ => None,
+        }
+    }
     pub fn pages(&self) -> Vec<PageSize> {
         match &self.engine {
             Engine::Pdf(d) => d.pages.clone(),
@@ -247,6 +270,29 @@ mod tests {
             Format::Binary
         );
         assert_eq!(std::fs::read(binary).unwrap(), b"header\0body");
+    }
+
+    #[test]
+    fn recognized_text_uses_the_reader_and_keeps_explicit_preview_modes() {
+        use crate::core::backends::text::TextFormat;
+
+        let directory = tempfile::tempdir().unwrap();
+        let markdown = directory.path().join("guide.md");
+        std::fs::write(&markdown, "# A guide\n").unwrap();
+        let document = OpenedDocument::open(&markdown, None).unwrap();
+        assert_eq!(document.format, Format::Text(TextFormat::Markdown));
+        assert!(document.text_document().unwrap().preview.is_some());
+
+        let document = OpenedDocument::open_as(&markdown, None, OpenMode::Text).unwrap();
+        assert_eq!(document.format, Format::PlainText);
+        assert_eq!(document.plain_text().unwrap().contents, "# A guide\n");
+
+        let binary = directory.path().join("binary.txt");
+        std::fs::write(&binary, b"header\0body").unwrap();
+        assert_eq!(
+            OpenedDocument::open(&binary, None).unwrap().format,
+            Format::Binary
+        );
     }
 
     #[test]

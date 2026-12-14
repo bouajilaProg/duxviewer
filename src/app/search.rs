@@ -139,7 +139,7 @@ impl SearchUi {
 }
 impl Viewer {
     pub(super) fn has_searchable_document(&self) -> bool {
-        !self.pages.is_empty() || !self.sheets.is_empty()
+        !self.pages.is_empty() || !self.sheets.is_empty() || self.text_reader.is_some()
     }
 
     pub(super) fn open_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -282,6 +282,38 @@ impl Viewer {
         let sheet = self.sheets.get(self.active_sheet).cloned();
         let worker = cx.background_executor().spawn(async move {
             let mut hits = Vec::new();
+            if pages == 0 && sheet.is_none() {
+                let count = document
+                    .lock()
+                    .map_err(|_| anyhow::anyhow!("Document worker failed"))?
+                    .text_document()
+                    .map_or(0, |text| text.page_count());
+                'pages: for page in 0..count {
+                    if epoch.load(Ordering::Relaxed) != ticket {
+                        break;
+                    }
+                    let source = document
+                        .lock()
+                        .map_err(|_| anyhow::anyhow!("Document worker failed"))?
+                        .text_document_mut()
+                        .ok_or_else(|| anyhow::anyhow!("No text document"))?
+                        .read_page(page)?;
+                    for line in source.lines() {
+                        if epoch.load(Ordering::Relaxed) != ticket || hits.len() == 1000 {
+                            break 'pages;
+                        }
+                        if line.to_lowercase().contains(&query) {
+                            hits.push(SearchHit {
+                                page: Some(page),
+                                cell: None,
+                                preview: match_preview(line, &query),
+                                rectangles: Vec::new(),
+                            });
+                        }
+                    }
+                }
+                return Ok((hits, EmptySearchResult::NoMatches));
+            }
             let mut has_page_text = false;
             for page in 0..pages {
                 if epoch.load(Ordering::Relaxed) != ticket {
@@ -383,6 +415,11 @@ impl Viewer {
             (self.search.cursor as isize + delta).rem_euclid(count as isize) as usize;
         let hit = self.search.hits[self.search.cursor].clone();
         if let Some(page) = hit.page {
+            if self.text_reader.is_some() {
+                self.go_to_text_page(page, cx);
+                cx.notify();
+                return;
+            }
             self.page = page;
             self.page_list.scroll_to(ListOffset {
                 item_ix: page,

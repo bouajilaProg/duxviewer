@@ -15,7 +15,6 @@ Each card is one reviewable change with its own commit. Move a card to In progre
 
 ### GPUI pages and file workflow
 
-- [ ] **46 · Support Markdown and TXT.** Track scope and acceptance in [ticket 002](tickets/002-markdown-and-txt-support.md).
 
 ### Distribution and verification
 
@@ -105,6 +104,8 @@ Each card is one reviewable change with its own commit. Move a card to In progre
 
 
 ## Done
+
+- [x] **46 · Support Markdown and TXT.** Open, read, find, and copy text through the desktop viewer. See [ticket 002](tickets/002-markdown-and-txt-support.md).
 
 - [x] **45 · Select and copy PDF/Word text.** Drag and Shift-click selection, highlights, Ctrl+C, Ctrl+A and Escape; verified with backend tests and Linux desktop clipboard checks. See [ticket 001](tickets/001-document-text-selection.md).
 
