@@ -9,7 +9,7 @@ impl Viewer {
         let Some(size) = self.pages.get(self.page).cloned() else {
             return div().p_8().child("No pages to display.").into_any_element();
         };
-        let content_width = f32::from(window.viewport_size().width).max(160.);
+        let content_width = f32::from(self.reader_pane_width(window)).max(160.);
         let available_width = (content_width - 48.).max(112.);
         let viewport_height = f32::from(self.page_list.viewport_bounds().size.height);
         let available_height = if viewport_height > 0. {
@@ -26,11 +26,17 @@ impl Viewer {
         self.zoom = display_width / 720.;
         let width = display_width as u32;
         if self.page_width != width {
+            let position = self.page_list.logical_scroll_top();
+            let offset = if self.page_width > 0 && position.item_ix == self.page {
+                position.offset_in_item * (width as f32 / self.page_width as f32)
+            } else {
+                px(0.)
+            };
             self.page_width = width;
             self.page_list.reset(self.pages.len());
             self.page_list.scroll_to(ListOffset {
                 item_ix: self.page,
-                offset_in_item: px(0.),
+                offset_in_item: offset,
             });
         }
         let pages = list(
@@ -93,7 +99,15 @@ impl Viewer {
         let height = width * size.height / size.width;
         let render_width = (width * window.scale_factor()).clamp(64., 4096.) as u32;
         let key = (self.generation, index, render_width);
-        let image = self.request_page(index, render_width, cx);
+        let image = self.request_page(index, render_width, cx).or_else(|| {
+            if self.render_errors.contains_key(&key) {
+                return None;
+            }
+            self.images
+                .get_most_recent_matching(|(generation, page, _)| {
+                    (*generation, *page) == (key.0, index)
+                })
+        });
         let mut page = div()
             .w(px(width))
             .h(px(height))
