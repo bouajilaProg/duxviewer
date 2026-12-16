@@ -82,6 +82,12 @@ impl Viewer {
             } else {
                 "File missing · choose another document or remove this entry".into()
             };
+            let open = path.clone();
+            let open_recent =
+                move |this: &mut Self, _: &ClickEvent, _: &mut Window, cx: &mut Context<Self>| {
+                    cx.stop_propagation();
+                    this.open_path(open.clone(), cx);
+                };
             recent_files = recent_files.child(
                 div()
                     .id(("recent-row", index))
@@ -97,6 +103,8 @@ impl Viewer {
                     .rounded_lg()
                     .hover(|row| row.bg(cx.theme().accent).border_color(cx.theme().ring))
                     .p(px(8.))
+                    .cursor_pointer()
+                    .on_click(cx.listener(open_recent.clone()))
                     .child(file_badge(&path))
                     .child(
                         div()
@@ -115,9 +123,7 @@ impl Viewer {
                                     .overflow_hidden()
                                     .label(name)
                                     .tooltip(path.to_string_lossy().into_owned())
-                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                        this.open_path(path.clone(), cx)
-                                    })),
+                                    .on_click(cx.listener(open_recent)),
                             )
                             .child(
                                 div()
@@ -134,6 +140,7 @@ impl Viewer {
                             .flex_none()
                             .label("Remove")
                             .on_click(cx.listener(move |this, _, _, cx| {
+                                cx.stop_propagation();
                                 if let Err(error) = this.history.remove_recent(&remove) {
                                     this.show_notice(format!("{error:#}"), cx);
                                 }
