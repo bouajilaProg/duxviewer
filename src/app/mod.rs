@@ -18,11 +18,13 @@ use gpui_component::{
 };
 use std::sync::{Arc, Mutex};
 pub mod branding;
+mod files;
 mod search;
 mod settings;
 mod shortcuts;
 mod theme;
 use crate::core::document::opened::OpenMode;
+use files::FilesSidebar;
 use search::SearchUi;
 use settings::{HistoryPreferences, Preferences};
 use std::{borrow::Cow, path::PathBuf};
@@ -30,8 +32,33 @@ use theme::{BUNDLED_THEMES, BundledTheme};
 
 struct Assets;
 struct DocumentNotice;
+const MIN_DOCUMENT_TOOLBAR_WIDTH: Pixels = px(640.);
 const APP_ASSETS: &[(&str, &[u8])] = &[
     ("duck.svg", include_bytes!("../../assets/duck.svg")),
+    (
+        "icons/folder-back.svg",
+        include_bytes!("../../assets/icons/folder-back.svg"),
+    ),
+    (
+        "icons/folder-forward.svg",
+        include_bytes!("../../assets/icons/folder-forward.svg"),
+    ),
+    (
+        "icons/close.svg",
+        include_bytes!("../../assets/icons/close.svg"),
+    ),
+    (
+        "icons/arrow-up.svg",
+        include_bytes!("../../assets/icons/arrow-up.svg"),
+    ),
+    (
+        "icons/file.svg",
+        include_bytes!("../../assets/icons/file.svg"),
+    ),
+    (
+        "icons/folder.svg",
+        include_bytes!("../../assets/icons/folder.svg"),
+    ),
     (
         "icons/arrow-left.svg",
         include_bytes!("../../assets/icons/arrow-left.svg"),
@@ -69,7 +96,7 @@ fn toolbar_icon_button(
         .size(px(28.))
         .p_0()
         .tooltip(tooltip)
-        .child(Icon::empty().path(icon).size(px(18.)))
+        .child(Icon::empty().path(icon).size(px(21.)))
 }
 
 actions!(
@@ -144,11 +171,10 @@ pub struct Viewer {
     pub loading: bool,
     pub generation: u64,
     load_task: Option<Task<()>>,
-    neighbor_task: Option<Task<()>>,
     text_preview: Option<SharedString>,
     text_scroll: ScrollHandle,
     folder_watch: Option<Task<()>>,
-    pub files: Vec<PathBuf>,
+    files_sidebar: FilesSidebar,
     pub focus: FocusHandle,
     pub page: usize,
     pub zoom: f32,
@@ -207,11 +233,10 @@ impl Viewer {
             loading: false,
             generation: 0,
             load_task: None,
-            neighbor_task: None,
             text_preview: None,
             text_scroll: ScrollHandle::new(),
             folder_watch: None,
-            files: Vec::new(),
+            files_sidebar: FilesSidebar::default(),
             focus: cx.focus_handle(),
             page: 0,
             zoom: 1.0,
@@ -359,7 +384,13 @@ impl Viewer {
             2 => "Fit page".to_owned(),
             _ => format!("{:.0}%", self.zoom * 100.),
         };
-        let compact = window.viewport_size().width < px(900.);
+        let reader_width = self.reader_pane_width(window);
+        let toolbar_width = if reader_width < MIN_DOCUMENT_TOOLBAR_WIDTH {
+            window.viewport_size().width
+        } else {
+            reader_width
+        };
+        let compact = toolbar_width < px(900.);
 
         div()
             .flex()
@@ -453,64 +484,6 @@ impl Viewer {
             )
             .into_any_element()
     }
-    fn neighbor(&mut self, direction: isize, cx: &mut Context<Self>) {
-        if self.loading || self.neighbor_task.is_some() {
-            return;
-        }
-        let Some(path) = self.current.clone() else {
-            return;
-        };
-        let generation = self.generation;
-        let worker = cx
-            .background_executor()
-            .spawn(async move { folder::neighbor(&path, direction) });
-        self.neighbor_task = Some(cx.spawn(async move |this, cx| {
-            let result = worker.await;
-            let _ = this.update(cx, |this, cx| {
-                this.neighbor_task = None;
-                if this.generation != generation {
-                    return;
-                }
-                match result {
-                    Ok(Some(path)) => this.open_path(path, cx),
-                    Ok(None) => {}
-                    Err(error) => this.show_document_error(format!("{error:#}"), cx),
-                }
-            });
-        }));
-    }
-    fn watch_folder(&mut self, cx: &mut Context<Self>) {
-        self.folder_watch = Some(cx.spawn(async move |this, cx| {
-            loop {
-                cx.background_executor()
-                    .timer(std::time::Duration::from_secs(2))
-                    .await;
-                let Ok((path, generation)) =
-                    this.update(cx, |this, _| (this.current.clone(), this.generation))
-                else {
-                    break;
-                };
-                let Some(path) = path else {
-                    continue;
-                };
-                let worker = cx
-                    .background_executor()
-                    .spawn(async move { folder::scan(&path) });
-                if let Ok(files) = worker.await
-                    && this
-                        .update(cx, |this, cx| {
-                            if this.generation == generation && this.files != files {
-                                this.files = files;
-                                cx.notify();
-                            }
-                        })
-                        .is_err()
-                {
-                    break;
-                }
-            }
-        }));
-    }
     pub(crate) fn home(&mut self, cx: &mut Context<Self>) {
         self.text_reader = None;
         self.clear_document_selection();
@@ -524,7 +497,6 @@ impl Viewer {
         }
         self.generation += 1;
         self.load_task = None;
-        self.neighbor_task = None;
         self.text_preview = None;
         self.loading = false;
         self.current = None;
@@ -585,8 +557,8 @@ impl Viewer {
         let private = self.preferences.history.private_reading
             || (delimiter.is_some() && self.document_private);
         let state = self.paths.state.clone();
-        self.neighbor_task = None;
         let generation = self.generation;
+        let folder_revision = self.files_sidebar.revision;
         self.loading = true;
         let highlight_theme = cx.theme().highlight_theme.clone();
         let filename = path
@@ -604,11 +576,16 @@ impl Viewer {
             if let Some(saved) = &saved && document.format == Format::Excel {
                 document.switch_sheet(saved.sheet.min(document.sheets().len().saturating_sub(1)))?;
             }
-            let files = folder::scan(&path).unwrap_or_else(|error| {
-                if !private {
-                    tracing::warn!(%error, "Folder navigation unavailable");
+            let files = path.parent().and_then(|directory| {
+                match folder::scan(directory, Some(&path)) {
+                    Ok(contents) => Some(contents),
+                    Err(error) => {
+                        if !private {
+                            tracing::warn!(%error, "Folder navigation unavailable");
+                        }
+                        None
+                    }
                 }
-                Vec::new()
             });
             tracing::info!(elapsed_ms = started.elapsed().as_millis() as u64, format = ?document.format, "Document opened");
             let text_reader = document
@@ -669,7 +646,7 @@ impl Viewer {
                             };
                             format!("{header}{fence}\n{}\n{fence}", text.contents).into()
                         });
-                        this.files = files;
+                        this.files_sidebar.document_opened(&path, files, folder_revision);
                         this.pages = document.pages();
                         this.sheets = document.sheets();
                         this.format = Some(document.format);
@@ -727,6 +704,7 @@ impl Viewer {
 }
 impl Render for Viewer {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let toolbar_above_sidebar = self.reader_pane_width(window) < MIN_DOCUMENT_TOOLBAR_WIDTH;
         let content = div()
             .size_full()
             .bg(cx.theme().background)
@@ -845,49 +823,39 @@ impl Render for Viewer {
                     .flex()
                     .flex_col()
                     .child(self.menu_bar(cx))
-                    .when(self.current.is_some(), |content| {
+                    .when(self.current.is_some() && toolbar_above_sidebar, |content| {
                         content.child(self.toolbar(window, cx))
                     })
                     .child(
                         div()
+                            .flex()
                             .flex_1()
                             .min_h_0()
-                            .min_w_0()
-                            .w_full()
                             .overflow_hidden()
-                            .child(if self.loading {
+                            .child(self.files_rail(cx))
+                            .children(self.files_drawer(window, cx))
+                            .child(
                                 div()
-                    .p_8()
-                    .child("Opening document… You can open another file while this finishes.")
-                    .into_any_element()
-                            } else if let Some(reader) = &self.text_reader {
-                                self.text_reader(reader, window, cx)
-                            } else if let Some(text) = self.text_preview.clone() {
-                                div()
-                                    .id(("plain-text-scroll", self.generation))
-                                    .size_full()
-                                    .overflow_y_scroll()
-                                    .track_scroll(&self.text_scroll)
-                                    .p_4()
-                                    .child(
-                                        TextView::markdown(
-                                            ("plain-text", self.generation),
-                                            text,
-                                            window,
-                                            cx,
-                                        )
-                                        .selectable(true)
-                                        .h_auto(),
+                                    .flex()
+                                    .flex_col()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .min_h_0()
+                                    .overflow_hidden()
+                                    .when(
+                                        self.current.is_some() && !toolbar_above_sidebar,
+                                        |viewer| viewer.child(self.toolbar(window, cx)),
                                     )
-                                    .vertical_scrollbar(&self.text_scroll)
-                                    .into_any_element()
-                            } else if !self.pages.is_empty() {
-                                self.document_page(window, cx)
-                            } else if !self.sheets.is_empty() {
-                                self.spreadsheet_page(window, cx)
-                            } else {
-                                self.welcome(window, cx)
-                            }),
+                                    .child(
+                                        div()
+                                            .flex_1()
+                                            .min_h_0()
+                                            .min_w_0()
+                                            .w_full()
+                                            .overflow_hidden()
+                                            .child(self.viewer_body(window, cx)),
+                                    ),
+                            ),
                     ),
             );
 
@@ -901,6 +869,37 @@ impl Render for Viewer {
 }
 
 impl Viewer {
+    fn viewer_body(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        if self.loading {
+            div()
+                .p_8()
+                .child("Opening document… You can open another file while this finishes.")
+                .into_any_element()
+        } else if let Some(reader) = &self.text_reader {
+            self.text_reader(reader, window, cx)
+        } else if let Some(text) = self.text_preview.clone() {
+            div()
+                .id(("plain-text-scroll", self.generation))
+                .size_full()
+                .overflow_y_scroll()
+                .track_scroll(&self.text_scroll)
+                .p_4()
+                .child(
+                    TextView::markdown(("plain-text", self.generation), text, window, cx)
+                        .selectable(true)
+                        .h_auto(),
+                )
+                .vertical_scrollbar(&self.text_scroll)
+                .into_any_element()
+        } else if !self.pages.is_empty() {
+            self.document_page(window, cx)
+        } else if !self.sheets.is_empty() {
+            self.spreadsheet_page(window, cx)
+        } else {
+            self.welcome(window, cx)
+        }
+    }
+
     pub(crate) fn show_notice(&self, message: impl Into<SharedString>, cx: &mut App) {
         let message = message.into();
         let handle = self.window;
@@ -1236,10 +1235,8 @@ impl Viewer {
     }
 
     fn toolbar(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        let position = self
-            .current
-            .as_ref()
-            .and_then(|path| self.files.iter().position(|p| p == path));
+        let previous_file = self.file_neighbor(-1).is_some();
+        let next_file = self.file_neighbor(1).is_some();
         let filename = self
             .current
             .as_ref()
@@ -1288,7 +1285,7 @@ impl Viewer {
                                     "icons/arrow-left.svg",
                                     "Previous file",
                                 )
-                                .disabled(position.is_none_or(|i| i == 0))
+                                .disabled(!previous_file)
                                 .on_click(cx.listener(|this, _, _, cx| this.neighbor(-1, cx))),
                             )
                             .child(
@@ -1313,7 +1310,7 @@ impl Viewer {
                                     "icons/arrow-right.svg",
                                     "Next file",
                                 )
-                                .disabled(position.is_none_or(|i| i + 1 >= self.files.len()))
+                                .disabled(!next_file)
                                 .on_click(cx.listener(|this, _, _, cx| this.neighbor(1, cx))),
                             ),
                     ),

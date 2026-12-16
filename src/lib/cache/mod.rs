@@ -22,6 +22,11 @@ impl<K: Clone + Eq + Hash, V: Clone> ByteCache<K, V> {
         self.order.push_back(key.clone());
         Some(value)
     }
+    pub fn get_most_recent_matching(&mut self, matches: impl Fn(&K) -> bool) -> Option<V> {
+        let key = self.order.iter().rev().find(|key| matches(key))?.clone();
+        self.get(&key)
+    }
+
     pub fn insert(&mut self, key: K, value: V, bytes: usize) -> Vec<V> {
         let mut evicted = Vec::new();
         if let Some((value, old)) = self.entries.remove(&key) {
