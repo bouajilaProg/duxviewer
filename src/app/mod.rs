@@ -588,6 +588,7 @@ impl Viewer {
         self.neighbor_task = None;
         let generation = self.generation;
         self.loading = true;
+        let highlight_theme = cx.theme().highlight_theme.clone();
         let filename = path
             .file_name()
             .unwrap_or(path.as_os_str())
@@ -612,7 +613,7 @@ impl Viewer {
             tracing::info!(elapsed_ms = started.elapsed().as_millis() as u64, format = ?document.format, "Document opened");
             let text_reader = document
                 .text_document_mut()
-                .map(crate::pages::text::TextReader::open)
+                .map(|text| crate::pages::text::TextReader::open(text, &highlight_theme))
                 .transpose()?;
             anyhow::Ok((document, path, files, saved, revision, text_reader))
         });

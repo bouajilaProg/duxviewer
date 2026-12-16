@@ -1,4 +1,6 @@
+use std::collections::HashMap;
 use std::future::Future;
+use std::path::PathBuf;
 use std::pin::Pin;
 use std::sync::Arc;
 use std::task::Poll;
@@ -100,9 +102,31 @@ pub struct TextView {
 }
 
 #[derive(PartialEq)]
+#[derive(Clone)]
 pub(crate) struct ParsedContent {
     pub(crate) root_node: node::Node,
     pub(crate) node_cx: node::NodeContext,
+}
+
+/// Render data prepared from a Markdown syntax tree before laying out the view.
+pub struct PreparedMarkdown(ParsedContent);
+
+impl PreparedMarkdown {
+    pub fn with_local_images(
+        tree: markdown::mdast::Node,
+        images: HashMap<String, PathBuf>,
+        highlight_theme: &HighlightTheme,
+    ) -> Self {
+        let mut node_cx = NodeContext {
+            local_images: Some(images),
+            ..NodeContext::default()
+        };
+        let style = node_cx.style.clone();
+        let root_node =
+            super::format::markdown::ast_to_node(tree, &style, &mut node_cx, highlight_theme);
+        node_cx.local_images = None;
+        Self(ParsedContent { root_node, node_cx })
+    }
 }
 
 /// The type of the text view.
@@ -378,6 +402,32 @@ impl Styled for TextView {
 }
 
 impl TextView {
+    /// Display a prepared Markdown document using a unique ID for the document.
+    pub fn prepared_markdown(
+        id: impl Into<ElementId>,
+        markdown: &PreparedMarkdown,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Self {
+        let id = id.into();
+        let state =
+            window.use_keyed_state(SharedString::from(format!("{}/state", id)), cx, |_, cx| {
+                let mut state = TextViewState::new(cx);
+                state.parsed_result = Some(Ok(markdown.0.clone()));
+                state
+            });
+        Self {
+            id,
+            init_state: None,
+            raw: SharedString::default(),
+            style: StyleRefinement::default(),
+            state,
+            selectable: false,
+            scrollable: false,
+            code_block_actions: None,
+        }
+    }
+
     fn create_init_state(
         type_: TextViewType,
         text: &SharedString,

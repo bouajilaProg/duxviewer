@@ -52,6 +52,26 @@ fn parse_table_cell(row: &mut node::TableRow, node: &mdast::TableCell, cx: &mut 
     row.children.push(table_cell);
 }
 
+fn parse_styled_children(
+    paragraph: &mut Paragraph,
+    children: &[Node],
+    mark: TextMark,
+    cx: &mut NodeContext,
+) -> String {
+    let mut styled = Paragraph::default();
+    let mut text = String::new();
+    for child in children {
+        text.push_str(&parse_paragraph(&mut styled, child, cx));
+    }
+    for child in &mut styled.children {
+        if !child.text.is_empty() {
+            child.marks.push((0..child.text.len(), mark.clone()));
+        }
+    }
+    paragraph.merge(styled);
+    text
+}
+
 fn parse_paragraph(paragraph: &mut Paragraph, node: &mdast::Node, cx: &mut NodeContext) -> String {
     let span = node.position().map(|pos| Span {
         start: pos.start.offset,
@@ -74,31 +94,17 @@ fn parse_paragraph(paragraph: &mut Paragraph, node: &mdast::Node, cx: &mut NodeC
             paragraph.push_str(&val.value)
         }
         Node::Emphasis(val) => {
-            let mut child_paragraph = Paragraph::default();
-            for child in val.children.iter() {
-                text.push_str(&parse_paragraph(&mut child_paragraph, &child, cx));
-            }
-            paragraph.push(
-                InlineNode::new(&text).marks(vec![(0..text.len(), TextMark::default().italic())]),
-            );
+            text = parse_styled_children(paragraph, &val.children, TextMark::default().italic(), cx);
         }
         Node::Strong(val) => {
-            let mut child_paragraph = Paragraph::default();
-            for child in val.children.iter() {
-                text.push_str(&parse_paragraph(&mut child_paragraph, &child, cx));
-            }
-            paragraph.push(
-                InlineNode::new(&text).marks(vec![(0..text.len(), TextMark::default().bold())]),
-            );
+            text = parse_styled_children(paragraph, &val.children, TextMark::default().bold(), cx);
         }
         Node::Delete(val) => {
-            let mut child_paragraph = Paragraph::default();
-            for child in val.children.iter() {
-                text.push_str(&parse_paragraph(&mut child_paragraph, &child, cx));
-            }
-            paragraph.push(
-                InlineNode::new(&text)
-                    .marks(vec![(0..text.len(), TextMark::default().strikethrough())]),
+            text = parse_styled_children(
+                paragraph,
+                &val.children,
+                TextMark::default().strikethrough(),
+                cx,
             );
         }
         Node::InlineCode(val) => {
@@ -138,8 +144,18 @@ fn parse_paragraph(paragraph: &mut Paragraph, node: &mdast::Node, cx: &mut NodeC
             paragraph.merge(child_paragraph);
         }
         Node::Image(raw) => {
+            let local_path = if let Some(images) = &cx.local_images {
+                let Some(path) = images.get(&raw.url) else {
+                    paragraph.push_str(&raw.alt);
+                    return raw.alt.clone();
+                };
+                Some(path.clone())
+            } else {
+                None
+            };
             paragraph.push_image(ImageNode {
                 url: raw.url.clone().into(),
+                local_path,
                 title: raw.title.clone().map(|t| t.into()),
                 alt: Some(raw.alt.clone().into()),
                 ..Default::default()
@@ -216,7 +232,7 @@ fn parse_paragraph(paragraph: &mut Paragraph, node: &mdast::Node, cx: &mut NodeC
     text
 }
 
-fn ast_to_node(
+pub(crate) fn ast_to_node(
     value: mdast::Node,
     style: &TextViewStyle,
     cx: &mut NodeContext,

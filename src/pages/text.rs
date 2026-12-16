@@ -3,28 +3,36 @@ use gpui::{prelude::*, *};
 use gpui_component::{
     ActiveTheme, Disableable, Sizable,
     button::{Button, ButtonVariants},
+    highlighter::HighlightTheme,
     input::{Input, InputState},
-    text::TextView,
+    text::{PreparedMarkdown, TextView},
 };
 
+enum TextContent {
+    Markdown(PreparedMarkdown),
+    Source(SharedString),
+}
+
 pub struct TextReader {
-    content: SharedString,
-    formatted: bool,
+    content: TextContent,
     page: usize,
     count: usize,
     pending: bool,
 }
 
 impl TextReader {
-    pub fn open(document: &mut TextDocument) -> anyhow::Result<Self> {
-        let formatted = document.preview.is_some();
+    pub fn open(
+        document: &mut TextDocument,
+        highlight_theme: &HighlightTheme,
+    ) -> anyhow::Result<Self> {
         let content = match document.preview.take() {
-            Some(preview) => preview,
-            None => document.read_page(0)?,
+            Some(preview) if document.byte_len > 0 => TextContent::Markdown(
+                PreparedMarkdown::with_local_images(preview.tree, preview.images, highlight_theme),
+            ),
+            _ => TextContent::Source(document.read_page(0)?.into()),
         };
         Ok(Self {
-            content: content.into(),
-            formatted,
+            content,
             page: 0,
             count: document.page_count(),
             pending: false,
@@ -40,30 +48,32 @@ impl Viewer {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let key = SharedString::from(format!("text-reader-{}-{}", self.generation, reader.page));
-        let content = if reader.content.is_empty() {
-            div().p_6().child("This file is empty.").into_any_element()
-        } else if reader.formatted {
-            div()
+        let content = match &reader.content {
+            TextContent::Markdown(markdown) => div()
                 .size_full()
                 .p_6()
                 .child(
-                    TextView::markdown(key, reader.content.clone(), window, cx)
+                    TextView::prepared_markdown(key, markdown, window, cx)
                         .selectable(true)
                         .scrollable(true),
                 )
-                .into_any_element()
-        } else {
-            let state = window.use_keyed_state(key, cx, |window, cx| {
-                InputState::new(window, cx)
-                    .multi_line(true)
-                    .default_value(reader.content.clone())
-            });
-            div()
-                .size_full()
-                .p_4()
-                .font_family("monospace")
-                .child(Input::new(&state).h_full().appearance(false).disabled(true))
-                .into_any_element()
+                .into_any_element(),
+            TextContent::Source(text) if text.is_empty() => {
+                div().p_6().child("This file is empty.").into_any_element()
+            }
+            TextContent::Source(text) => {
+                let state = window.use_keyed_state(key, cx, |window, cx| {
+                    InputState::new(window, cx)
+                        .multi_line(true)
+                        .default_value(text.clone())
+                });
+                div()
+                    .size_full()
+                    .p_4()
+                    .font_family("monospace")
+                    .child(Input::new(&state).h_full().appearance(false).disabled(true))
+                    .into_any_element()
+            }
         };
         div()
             .size_full()
@@ -146,9 +156,11 @@ impl Viewer {
                     match result {
                         Ok(content) => {
                             reader.page = page;
-                            reader.content = content.into();
+                            reader.content = TextContent::Source(content.into());
                         }
-                        Err(error) => this.show_notice(format!("Cannot load text page: {error:#}"), cx),
+                        Err(error) => {
+                            this.show_notice(format!("Cannot load text page: {error:#}"), cx)
+                        }
                     }
                     cx.notify();
                 }

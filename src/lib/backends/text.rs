@@ -1,10 +1,15 @@
 use anyhow::{Context, Result, ensure};
-use markdown::{ParseOptions, mdast::Node};
+use markdown::{
+    ParseOptions,
+    mdast::{Definition, Image, Node, Paragraph, Text},
+};
+use percent_encoding::percent_decode_str;
 use std::{
+    collections::HashMap,
     fs::File,
     io::{BufReader, Read, Seek, SeekFrom},
     ops::Range,
-    path::Path,
+    path::{Component, Path, PathBuf, Prefix},
 };
 
 const PAGE_BYTES: usize = 128 * 1024;
@@ -29,7 +34,12 @@ pub struct TextDocument {
     file: BufReader<File>,
     pages: Vec<Range<u64>>,
     pub byte_len: u64,
-    pub preview: Option<String>,
+    pub preview: Option<MarkdownPreview>,
+}
+
+pub struct MarkdownPreview {
+    pub tree: Node,
+    pub images: HashMap<String, PathBuf>,
 }
 
 impl TextDocument {
@@ -83,7 +93,12 @@ impl TextDocument {
             preview: None,
         };
         if format == TextFormat::Markdown && document.page_count() == 1 {
-            document.preview = Some(offline_markdown(&document.read_page(0)?)?);
+            let path = std::path::absolute(path)?;
+            document.preview = Some(offline_markdown(
+                &document.read_page(0)?,
+                path.parent()
+                    .context("Markdown file has no parent directory")?,
+            )?);
         }
         Ok(document)
     }
@@ -103,77 +118,124 @@ impl TextDocument {
     }
 }
 
-fn literal_markdown(text: &str) -> String {
-    if text.is_empty() {
-        return String::new();
-    }
-    // Pick a fence that no line in the source can close.
-    let fence = "~".repeat(
-        text.split(|c| c != '~')
-            .map(str::len)
-            .max()
-            .unwrap_or(0)
-            .saturating_add(1)
-            .max(3),
-    );
-    format!("{fence}\n{text}\n{fence}")
-}
-
-fn offline_markdown(source: &str) -> Result<String> {
-    let tree = markdown::to_mdast(source, &ParseOptions::gfm())
+fn offline_markdown(source: &str, directory: &Path) -> Result<MarkdownPreview> {
+    let mut tree = markdown::to_mdast(source, &ParseOptions::gfm())
         .map_err(|error| anyhow::anyhow!("Cannot parse Markdown: {error}"))?;
+    let mut definitions = HashMap::new();
     let mut pending = vec![&tree];
-    let mut preview = String::with_capacity(source.len());
-    let mut end = 0;
     while let Some(node) = pending.pop() {
-        let replacement = match node {
-            Node::Image(image) => image.alt.clone(),
-            Node::ImageReference(image) => image.alt.clone(),
-            Node::Link(_) | Node::LinkReference(_) => node.to_string(),
-            Node::Html(html) => html.value.clone(),
-            _ => {
-                if let Some(children) = node.children() {
-                    pending.extend(children.iter().rev());
-                }
-                continue;
-            }
-        };
-        if let Some(position) = node.position() {
-            preview.push_str(&source[end..position.start.offset]);
-            for character in replacement.chars() {
-                if character.is_ascii_punctuation() {
-                    preview.push('\\');
-                }
-                preview.push(character);
-            }
-            end = position.end.offset;
-        }
-    }
-    if end == 0 {
-        return Ok(source.to_owned());
-    }
-    preview.push_str(&source[end..]);
-    // Replacing inline markup can change neighboring Markdown syntax. Verify
-    // the exact string the viewer will parse before allowing it to render.
-    let reparsed = markdown::to_mdast(&preview, &ParseOptions::gfm())
-        .map_err(|error| anyhow::anyhow!("Cannot parse Markdown preview: {error}"))?;
-    let mut pending = vec![&reparsed];
-    while let Some(node) = pending.pop() {
-        if matches!(
-            node,
-            Node::Image(_)
-                | Node::ImageReference(_)
-                | Node::Link(_)
-                | Node::LinkReference(_)
-                | Node::Html(_)
-        ) {
-            return Ok(literal_markdown(source));
+        if let Node::Definition(definition) = node {
+            definitions
+                .entry(definition.identifier.clone())
+                .or_insert_with(|| definition.clone());
         }
         if let Some(children) = node.children() {
-            pending.extend(children);
+            pending.extend(children.iter().rev());
         }
     }
-    Ok(preview)
+
+    let mut images = HashMap::new();
+    sanitize_markdown(&mut tree, directory, &definitions, &mut images);
+    Ok(MarkdownPreview { tree, images })
+}
+
+fn local_image_path(destination: &str, directory: &Path) -> Option<PathBuf> {
+    let path = destination.split(['?', '#']).next()?;
+    let path = percent_decode_str(path).decode_utf8().ok()?;
+    // Both URL authorities and Windows UNC paths can refer to network resources.
+    if path.is_empty()
+        || path.contains('\0')
+        || matches!(path.as_bytes(), [b'/' | b'\\', b'/' | b'\\', ..])
+    {
+        return None;
+    }
+
+    let local = Path::new(path.as_ref());
+    let first_component = local.components().next();
+    let drive_path = local.is_absolute()
+        && matches!(first_component, Some(Component::Prefix(prefix)) if matches!(prefix.kind(), Prefix::Disk(_)));
+    if (path.split(['/', '\\']).next()?.contains(':') && !drive_path)
+        || (local.has_root() && !local.is_absolute())
+        || (matches!(first_component, Some(Component::Prefix(_))) && !drive_path)
+    {
+        return None;
+    }
+    Some(directory.join(local))
+}
+
+fn sanitize_markdown(
+    node: &mut Node,
+    directory: &Path,
+    definitions: &HashMap<String, Definition>,
+    images: &mut HashMap<String, PathBuf>,
+) {
+    let inline = matches!(
+        node,
+        Node::Paragraph(_)
+            | Node::Heading(_)
+            | Node::TableCell(_)
+            | Node::Emphasis(_)
+            | Node::Strong(_)
+            | Node::Delete(_)
+            | Node::Link(_)
+            | Node::LinkReference(_)
+    );
+    let Some(children) = node.children_mut() else {
+        return;
+    };
+    let mut sanitized = Vec::with_capacity(children.len());
+    for mut child in std::mem::take(children) {
+        if let Node::ImageReference(reference) = &child {
+            child = match definitions.get(&reference.identifier) {
+                Some(definition) => Node::Image(Image {
+                    url: definition.url.clone(),
+                    title: definition.title.clone(),
+                    alt: reference.alt.clone(),
+                    position: reference.position.clone(),
+                }),
+                None => Node::Text(Text {
+                    value: reference.alt.clone(),
+                    position: reference.position.clone(),
+                }),
+            };
+        }
+
+        match child {
+            Node::Image(image) => match local_image_path(&image.url, directory) {
+                Some(path) => {
+                    images.entry(image.url.clone()).or_insert(path);
+                    sanitized.push(Node::Image(image));
+                }
+                None => sanitized.push(Node::Text(Text {
+                    value: image.alt,
+                    position: image.position,
+                })),
+            },
+            Node::Html(html) => {
+                let text = Node::Text(Text {
+                    value: html.value,
+                    position: html.position.clone(),
+                });
+                sanitized.push(if inline {
+                    text
+                } else {
+                    Node::Paragraph(Paragraph {
+                        children: vec![text],
+                        position: html.position,
+                    })
+                });
+            }
+            Node::Link(_) | Node::LinkReference(_) => {
+                sanitize_markdown(&mut child, directory, definitions, images);
+                sanitized.append(child.children_mut().unwrap());
+            }
+            _ => {
+                sanitize_markdown(&mut child, directory, definitions, images);
+                sanitized.push(child);
+            }
+        }
+    }
+    *children = sanitized;
 }
 
 #[cfg(test)]
@@ -183,8 +245,7 @@ mod tests {
     #[test]
     fn preserves_code_and_displays_external_markup_offline() -> Result<()> {
         let source = "# Guide\n\n![Duck][asset]\n\n[Read more](https://example.com)\n\n<img src=x>\n\n[asset]: https://example.com/duck.png\n\n```rust\n    let x = 1;\n```";
-        let preview = offline_markdown(source)?;
-        let tree = markdown::to_mdast(&preview, &ParseOptions::gfm()).unwrap();
+        let MarkdownPreview { tree, images } = offline_markdown(source, Path::new("."))?;
         let blocks = tree.children().unwrap();
         assert!(matches!(&blocks[0], Node::Heading(_)));
         assert!(
@@ -194,16 +255,39 @@ mod tests {
         );
         assert!(tree.to_string().contains("Duck"));
         assert!(tree.to_string().contains("Read more"));
+        assert!(tree.to_string().contains("<img src=x>"));
+        assert!(images.is_empty());
         Ok(())
     }
 
     #[test]
-    fn plain_text_preview_preserves_indentation_and_literal_markup() {
-        let source = "    detail\n~~~\n# Not a heading\n";
-        let tree = markdown::to_mdast(&literal_markdown(source), &ParseOptions::gfm()).unwrap();
-        assert!(
-            matches!(tree.children().unwrap().as_slice(), [Node::Code(code)] if code.value == source)
+    fn opens_local_markdown_images_relative_to_the_document() -> Result<()> {
+        let directory = tempfile::tempdir()?;
+        let path = directory.path().join("guide.md");
+        std::fs::write(
+            &path,
+            "![Duck](pics/duck%20one.png)\n\n[![Diagram][art]](https://example.com)\n\n![Remote](//example.com/duck.png)\n\n[art]: pics/diagram.svg\n",
+        )?;
+        let preview = TextDocument::open(&path, TextFormat::Markdown)?
+            .preview
+            .unwrap();
+        assert_eq!(preview.images.len(), 2);
+        assert_eq!(
+            preview.images["pics/duck%20one.png"],
+            directory.path().join("pics/duck one.png")
         );
+        assert_eq!(
+            preview.images["pics/diagram.svg"],
+            directory.path().join("pics/diagram.svg")
+        );
+        let blocks = preview.tree.children().unwrap();
+        assert!(
+            matches!(&blocks[1], Node::Paragraph(p) if matches!(p.children.as_slice(), [Node::Image(image)] if image.alt == "Diagram"))
+        );
+        assert!(
+            matches!(&blocks[2], Node::Paragraph(p) if matches!(p.children.as_slice(), [Node::Text(text)] if text.value == "Remote"))
+        );
+        Ok(())
     }
 
     #[test]

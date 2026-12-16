@@ -1,6 +1,7 @@
 use std::{
     collections::HashMap,
     ops::Range,
+    path::PathBuf,
     sync::{Arc, Mutex},
 };
 
@@ -87,6 +88,7 @@ impl From<Span> for ElementId {
 #[derive(Debug, Default, Clone)]
 pub struct ImageNode {
     pub url: SharedUri,
+    pub(crate) local_path: Option<PathBuf>,
     pub link: Option<LinkMark>,
     pub title: Option<SharedString>,
     pub alt: Option<SharedString>,
@@ -106,6 +108,7 @@ impl ImageNode {
 impl PartialEq for ImageNode {
     fn eq(&self, other: &Self) -> bool {
         self.url == other.url
+            && self.local_path == other.local_path
             && self.link == other.link
             && self.title == other.title
             && self.alt == other.alt
@@ -410,6 +413,7 @@ impl CodeBlock {
 #[derive(Default, Clone)]
 pub(crate) struct NodeContext {
     pub(crate) link_refs: HashMap<SharedString, LinkMark>,
+    pub(crate) local_images: Option<HashMap<String, PathBuf>>,
     pub(crate) style: TextViewStyle,
     pub(crate) code_block_actions: Option<Arc<CodeBlockActionsFn>>,
 }
@@ -558,8 +562,21 @@ impl Paragraph {
                         .into_any_element(),
                     );
                 }
+                let mut element = match &image.local_path {
+                    Some(path) => img(path.as_path()),
+                    None => img(image.url.clone()),
+                };
+                if image.local_path.is_some() {
+                    let alt = image
+                        .alt
+                        .clone()
+                        .filter(|alt| !alt.is_empty())
+                        .unwrap_or_else(|| "Image unavailable".into());
+                    element =
+                        element.with_fallback(move || div().child(alt.clone()).into_any_element());
+                }
                 child_nodes.push(
-                    img(image.url.clone())
+                    element
                         .id(ix)
                         .object_fit(ObjectFit::Contain)
                         .max_w(relative(1.))

@@ -6,7 +6,7 @@ DuxViewer is a local, read-only desktop viewer for PDF, Word, Excel, CSV, Markdo
 
 In PDF and Word documents, drag over text to select it, Shift-click to extend the selection, and press Ctrl+C to copy. Ctrl+A selects all document text; Escape clears the selection. Text selection requires an extractable text layer; scanned PDFs need OCR first.
 
-Open UTF-8 `.md`, `.markdown`, and `.txt` files. Markdown shows formatted headings, lists, and code. TXT shows literal text and indentation. Files larger than 128 KiB open in a paged source view. Use Find for matching line previews and Ctrl+C to copy selected text with its whitespace. Markdown links and image descriptions are displayed as text.
+Open UTF-8 `.md`, `.markdown`, and `.txt` files. Markdown shows formatted headings, lists, code, and local images. Relative image paths are resolved from the Markdown file’s folder. Remote or unavailable images show their alt text when provided. TXT shows literal text and indentation. Files larger than 128 KiB open in a paged source view. Use Find for matching line previews and Ctrl+C to copy selected text with its whitespace. Markdown links appear as text.
 
 Choose **View → Theme** to switch between Light, Dark, Catppuccin Mocha, and Tokyo Night. DuxViewer remembers your choice across restarts.
 

@@ -327,6 +327,7 @@ fn parse_paragraph(
 
                 paragraph.push_image(ImageNode {
                     url: src.into(),
+                    local_path: None,
                     link: None,
                     alt: alt.map(Into::into),
                     width,
@@ -429,6 +430,7 @@ fn parse_node(
                 let mut paragraph = Paragraph::default();
                 paragraph.push_image(ImageNode {
                     url: src.into(),
+                    local_path: None,
                     link: None,
                     title: title.map(Into::into),
                     alt: alt.map(Into::into),
