@@ -7,7 +7,7 @@ use crate::core::services::{
 };
 use gpui::{prelude::*, *};
 use gpui_component::input::{Input, InputState};
-use gpui_component::menu::{DropdownMenu, PopupMenuItem};
+use gpui_component::menu::{ContextMenuExt, DropdownMenu, PopupMenuItem};
 use gpui_component::notification::Notification;
 use gpui_component::scroll::ScrollableElement;
 use gpui_component::text::TextView;
@@ -901,6 +901,24 @@ impl Render for Viewer {
 }
 
 impl Viewer {
+    pub(crate) fn selection_context_menu(
+        &self,
+        content: impl ParentElement + Styled + IntoElement + 'static,
+        enabled: bool,
+    ) -> impl IntoElement {
+        let focus = self.focus.clone();
+        div()
+            .id(("selection-context-menu", self.generation))
+            .size_full()
+            .child(content.context_menu(move |menu, _, _| {
+                menu.action_context(focus.clone()).menu_with_enable(
+                    "Copy",
+                    Box::new(CopySelection),
+                    enabled,
+                )
+            }))
+    }
+
     pub(crate) fn show_notice(&self, message: impl Into<SharedString>, cx: &mut App) {
         let message = message.into();
         let handle = self.window;

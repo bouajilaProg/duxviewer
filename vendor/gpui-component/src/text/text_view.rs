@@ -9,13 +9,15 @@ use std::time::Duration;
 use gpui::prelude::FluentBuilder;
 use gpui::{
     AnyElement, App, AppContext, Bounds, ClipboardItem, Context, Element, ElementId, Entity,
-    EntityId, FocusHandle, GlobalElementId, InspectorElementId, InteractiveElement, IntoElement,
-    KeyBinding, LayoutId, ListState, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement,
-    Pixels, Point, RenderOnce, SharedString, Size, StyleRefinement, Styled, Timer, Window, div, px,
+    EntityId, FocusHandle, Focusable, GlobalElementId, InspectorElementId, InteractiveElement,
+    IntoElement, KeyBinding, LayoutId, ListState, MouseButton, MouseDownEvent, MouseMoveEvent,
+    MouseUpEvent, ParentElement, Pixels, Point, RenderOnce, SharedString, Size, StyleRefinement,
+    Styled, Timer, Window, div, px,
 };
 use smol::stream::StreamExt;
 
 use crate::highlighter::HighlightTheme;
+use crate::menu::ContextMenuExt;
 use crate::scroll::ScrollableElement;
 use crate::text::node::CodeBlock;
 use crate::{ActiveTheme, StyledExt, v_flex};
@@ -245,6 +247,7 @@ pub(crate) struct TextViewState {
     tx: Option<smol::channel::Sender<Update>>,
     parsed_result: Option<Result<ParsedContent, SharedString>>,
     focus_handle: Option<FocusHandle>,
+    copy_menu_focus: Option<FocusHandle>,
     /// The bounds of the text view
     bounds: Bounds<Pixels>,
     /// The local (in TextView) position of the selection.
@@ -263,6 +266,7 @@ impl TextViewState {
             tx: None,
             parsed_result: None,
             focus_handle: Some(focus_handle),
+            copy_menu_focus: None,
             bounds: Bounds::default(),
             selection_positions: (None, None),
             is_selecting: false,
@@ -692,11 +696,12 @@ impl Element for TextView {
             .read(cx)
             .focus_handle
             .as_ref()
-            .expect("focus_handle should init by TextViewState::new");
+            .expect("focus_handle should init by TextViewState::new")
+            .clone();
 
-        let mut el = div()
+        let content = div()
             .key_context(CONTEXT)
-            .track_focus(focus_handle)
+            .track_focus(&focus_handle)
             .size_full()
             .relative()
             .on_action({
@@ -704,6 +709,18 @@ impl Element for TextView {
                 move |_: &input::Copy, _, cx| {
                     Self::on_action_copy(&state, cx);
                 }
+            })
+            .when(self.selectable, |content| {
+                let state = self.state.clone();
+                content.on_mouse_down(MouseButton::Left, move |event, _, cx| {
+                    let parent = state.update(cx, |state, _| {
+                        state.start_selection(event.position);
+                        state.parent_entity
+                    });
+                    if let Some(parent) = parent {
+                        cx.notify(parent);
+                    }
+                })
             })
             .child(TextViewElement {
                 list_state: if self.scrollable {
@@ -714,8 +731,27 @@ impl Element for TextView {
                 state: self.state.clone(),
             })
             .refine_style(&self.style)
-            .vertical_scrollbar(list_state)
-            .into_any_element();
+            .vertical_scrollbar(list_state);
+        let mut el = if self.selectable {
+            let state = self.state.clone();
+            content
+                .context_menu(move |menu, _, cx| {
+                    let menu_focus = menu.focus_handle(cx);
+                    let has_selection = state.update(cx, |state, _| {
+                        state.copy_menu_focus = Some(menu_focus);
+                        state.has_selection()
+                            && state.selection_text().is_some_and(|text| !text.is_empty())
+                    });
+                    menu.action_context(focus_handle.clone()).menu_with_enable(
+                        rust_i18n::t!("Input.Copy"),
+                        Box::new(input::Copy),
+                        has_selection,
+                    )
+                })
+                .into_any_element()
+        } else {
+            content.into_any_element()
+        };
         let layout_id = el.request_layout(window, cx);
         (layout_id, el)
     }
@@ -761,20 +797,6 @@ impl Element for TextView {
             let is_selecting = self.state.read(cx).is_selecting;
             let has_selection = self.state.read(cx).has_selection();
 
-            window.on_mouse_event({
-                let state = self.state.clone();
-                move |event: &MouseDownEvent, phase, _, cx| {
-                    if !bounds.contains(&event.position) || !phase.bubble() {
-                        return;
-                    }
-
-                    state.update(cx, |state, _| {
-                        state.start_selection(event.position);
-                    });
-                    cx.notify(entity_id);
-                }
-            });
-
             if is_selecting {
                 // move to update end position.
                 window.on_mouse_event({
@@ -794,8 +816,8 @@ impl Element for TextView {
                 // up to end selection
                 window.on_mouse_event({
                     let state = self.state.clone();
-                    move |_: &MouseUpEvent, phase, _, cx| {
-                        if !phase.bubble() {
+                    move |event: &MouseUpEvent, phase, _, cx| {
+                        if !phase.bubble() || event.button != MouseButton::Left {
                             return;
                         }
 
@@ -808,11 +830,19 @@ impl Element for TextView {
             }
 
             if has_selection {
-                // down outside to clear selection
+                // Preserve the selection while the copy menu handles the click.
                 window.on_mouse_event({
                     let state = self.state.clone();
-                    move |event: &MouseDownEvent, _, _, cx| {
-                        if bounds.contains(&event.position) {
+                    move |event: &MouseDownEvent, phase, window, cx| {
+                        if !phase.capture()
+                            || event.button != MouseButton::Left
+                            || bounds.contains(&event.position)
+                            || state
+                                .read(cx)
+                                .copy_menu_focus
+                                .as_ref()
+                                .is_some_and(|focus| focus.is_focused(window))
+                        {
                             return;
                         }
 

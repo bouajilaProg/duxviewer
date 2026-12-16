@@ -30,7 +30,7 @@ impl InputState {
         cx: &mut Context<Self>,
     ) {
         // Show Mouse context menu
-        if !self.selected_range.contains(offset) {
+        if !self.disabled && !self.selected_range.contains(offset) {
             self.move_to(offset, None, cx);
         }
 

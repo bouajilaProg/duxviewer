@@ -189,7 +189,7 @@ impl Viewer {
             ));
         div().size_full().min_h_0().overflow_hidden().flex().flex_col().child(controls).when(self.format == Some(crate::core::document::Format::Csv) && self.sheet_options_visible, |d| d.child(delimiters)).child(selection).child(header)
             .child(if rows == 0 || sheet.columns == 0 { div().p_8().child("This sheet is empty.").into_any_element() } else {
-                uniform_list("grid", rows, cx.processor(|this, range: Range<usize>, _, cx| {
+                let grid = uniform_list("grid", rows, cx.processor(|this, range: Range<usize>, _, cx| {
                     this.row = range.start;
                     this.request_rows(range.clone(), cx);
                     range.map(|row| {
@@ -207,7 +207,15 @@ impl Viewer {
                                     }))
                             }))
                     }).collect()
-                })).track_scroll(self.grid_scroll.clone()).flex_1().into_any_element()
+                })).track_scroll(self.grid_scroll.clone()).flex_1();
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .child(self.selection_context_menu(
+                        div().size_full().flex().flex_col().child(grid),
+                        self.selection.is_some(),
+                    ))
+                    .into_any_element()
             }).child(tabs).into_any_element()
     }
     pub fn switch_sheet(&mut self, index: usize, cx: &mut Context<Self>) {

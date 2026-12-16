@@ -66,13 +66,17 @@ impl Viewer {
         .absolute()
         .inset_0()
         .size_full();
-        div()
+        let content = div()
             .id("horizontal-pages")
             .size_full()
             .bg(cx.theme().tiles)
             .overflow_x_scroll()
             .child(pages)
-            .child(zoom_input)
+            .child(zoom_input);
+        let has_selection = self
+            .document_selection
+            .is_some_and(|selection| selection.anchor != selection.head);
+        self.selection_context_menu(content, has_selection)
             .into_any_element()
     }
 
