@@ -57,10 +57,14 @@ cargo run --locked -- examples/samples/annual_report.pdf
 
 Run `bash scripts/package.sh --dev` from a branch checkout. The archive name
 includes the branch, and the app shows `DEV` and the branch in its top bar.
+Click either part of the banner to see a short message about the build. Set
+`DUXVIEWER_DEV_FEATURE` when building to supply the feature or issue summary.
 For a local development run with the same label:
 
 ```sh
-DUXVIEWER_DEV_BRANCH="$(git branch --show-current)" cargo run --locked --features dev-build
+DUXVIEWER_DEV_BRANCH="$(git branch --show-current)" \
+DUXVIEWER_DEV_FEATURE="Markdown scrolling performance" \
+cargo run --locked --features dev-build
 ```
 
 The standard release packaging command uses the production UI.

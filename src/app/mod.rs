@@ -1274,38 +1274,62 @@ impl Viewer {
             )
         });
         #[cfg(feature = "dev-build")]
-        let bar = bar.child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .flex()
-                .items_center()
-                .justify_end()
-                .gap(px(12.))
-                .pl_3()
-                .child(
-                    div()
-                        .flex_none()
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .w(px(42.))
-                        .h(px(28.))
-                        .rounded(px(4.))
-                        .text_size(px(13.))
-                        .bg(cx.theme().warning)
-                        .text_color(cx.theme().warning_foreground)
-                        .child("DEV"),
-                )
-                .child(
-                    div()
-                        .min_w_0()
-                        .truncate()
-                        .text_size(px(11.))
-                        .text_color(cx.theme().muted_foreground)
-                        .child(env!("DUXVIEWER_DEV_BRANCH")),
-                ),
-        );
+        let bar = {
+            let branch = option_env!("DUXVIEWER_DEV_BRANCH").unwrap_or("local");
+            let feature = option_env!("DUXVIEWER_DEV_FEATURE")
+                .map(str::trim)
+                .filter(|feature| !feature.is_empty());
+            bar.child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .items_center()
+                    .justify_end()
+                    .pl_3()
+                    .child(
+                        Button::new("dev-banner")
+                            .ghost()
+                            .compact()
+                            .small()
+                            .max_w_full()
+                            .cursor_pointer()
+                            .tooltip("About this development build")
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                let message = match feature {
+                                    Some(feature) => feature.to_owned(),
+                                    None => format!("Development build for {branch}"),
+                                };
+                                this.show_notice(message, cx);
+                            }))
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap(px(8.))
+                                    .min_w_0()
+                                    .child(
+                                        div()
+                                            .flex_none()
+                                            .px_2()
+                                            .rounded(px(4.))
+                                            .text_size(px(13.))
+                                            .bg(cx.theme().warning)
+                                            .text_color(cx.theme().warning_foreground)
+                                            .child("DEV"),
+                                    )
+                                    .child(
+                                        div()
+                                            .min_w_0()
+                                            .truncate()
+                                            .text_size(px(11.))
+                                            .text_color(cx.theme().muted_foreground)
+                                            .child(branch),
+                                    ),
+                            ),
+                    ),
+            )
+        };
         bar.into_any_element()
     }
 
