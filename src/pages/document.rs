@@ -1,8 +1,135 @@
 use crate::app::Viewer;
+use crate::core::document::PageSize;
 use crate::core::document::text::{PageText, TextPosition, TextSelection};
 use gpui::{prelude::*, *};
-use gpui_component::{ActiveTheme, button::Button};
-use std::sync::Arc;
+use gpui_component::{
+    ActiveTheme,
+    button::Button,
+    scroll::{Scrollbar, ScrollbarHandle, ScrollbarShow},
+};
+use std::{cell::Cell, rc::Rc, sync::Arc};
+
+const PAGE_PADDING: Pixels = px(12.);
+const PAGE_GAP: Pixels = px(8.);
+const PAGE_LABEL_HEIGHT: Pixels = px(20.);
+
+fn page_image_height(width: u32, size: &PageSize) -> Pixels {
+    px(width as f32 * size.height / size.width)
+}
+
+#[derive(Clone, Default)]
+pub(crate) struct DocumentScroll {
+    horizontal: ScrollHandle,
+    page_starts: Rc<[Pixels]>,
+    scrollbar_page: Rc<Cell<Option<usize>>>,
+}
+
+impl DocumentScroll {
+    fn update_page_starts(&mut self, pages: &[PageSize], width: u32) {
+        // The list measures nearby pages only. Use page geometry so the thumb
+        // can reach pages that have never been laid out.
+        let mut top = px(0.);
+        self.page_starts = std::iter::once(top)
+            .chain(pages.iter().map(|page| {
+                top += page_image_height(width, page)
+                    + PAGE_PADDING * 2.
+                    + PAGE_GAP
+                    + PAGE_LABEL_HEIGHT;
+                top
+            }))
+            .collect();
+    }
+
+    pub(crate) fn take_scrollbar_page(&self) -> Option<usize> {
+        self.scrollbar_page.take()
+    }
+}
+
+#[derive(Clone)]
+struct DocumentScrollbarHandle {
+    scroll: DocumentScroll,
+    pages: ListState,
+}
+
+impl ScrollbarHandle for DocumentScrollbarHandle {
+    fn offset(&self) -> Point<Pixels> {
+        let top = self.pages.logical_scroll_top();
+        let start = self.scroll.page_starts[top.item_ix.min(self.scroll.page_starts.len() - 1)];
+        let max_y =
+            (self.content_size().height - self.pages.viewport_bounds().size.height).max(px(0.));
+        point(
+            self.scroll.horizontal.offset().x,
+            -(start + top.offset_in_item).min(max_y),
+        )
+    }
+
+    fn set_offset(&self, offset: Point<Pixels>) {
+        let previous = self.offset();
+        if offset.x != previous.x {
+            self.scroll.horizontal.set_offset(point(offset.x, px(0.)));
+        }
+        if offset.y != previous.y {
+            let starts = &self.scroll.page_starts;
+            let top = -offset.y;
+            let page = starts
+                .partition_point(|start| *start <= top)
+                .saturating_sub(1)
+                .min(starts.len() - 2);
+            self.pages.scroll_to(ListOffset {
+                item_ix: page,
+                offset_in_item: top - starts[page],
+            });
+            self.scroll.scrollbar_page.set(Some(page));
+        }
+    }
+
+    fn content_size(&self) -> Size<Pixels> {
+        size(
+            self.scroll.horizontal.content_size().width,
+            self.scroll.page_starts.last().copied().unwrap_or_default(),
+        )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{DocumentScroll, DocumentScrollbarHandle, PageSize, ScrollbarHandle};
+    use gpui::{ListAlignment, ListState, point, px};
+
+    #[test]
+    fn document_scrollbar_reaches_unmeasured_pages_without_panning_sideways() {
+        let mut scroll = DocumentScroll::default();
+        scroll.update_page_starts(
+            &[
+                PageSize {
+                    width: 600.,
+                    height: 800.,
+                },
+                PageSize {
+                    width: 600.,
+                    height: 400.,
+                },
+            ],
+            600,
+        );
+        let handle = DocumentScrollbarHandle {
+            scroll,
+            pages: ListState::new(2, ListAlignment::Top, px(0.)),
+        };
+        assert_eq!(handle.content_size().height, px(1304.));
+
+        handle.set_offset(point(px(-30.), px(0.)));
+        assert_eq!(handle.pages.logical_scroll_top().item_ix, 0);
+        assert_eq!(handle.scroll.take_scrollbar_page(), None);
+
+        handle.set_offset(point(px(-30.), px(-900.)));
+        let top = handle.pages.logical_scroll_top();
+        assert_eq!(top.item_ix, 1);
+        assert_eq!(top.offset_in_item, px(48.));
+        assert_eq!(handle.offset(), point(px(-30.), px(-900.)));
+        assert_eq!(handle.scroll.take_scrollbar_page(), Some(1));
+    }
+}
 
 impl Viewer {
     pub fn document_page(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
@@ -24,7 +151,7 @@ impl Viewer {
             _ => 720. * self.zoom,
         };
         self.zoom = display_width / 720.;
-        let width = display_width as u32;
+        let width = (display_width as u32).max(1);
         if self.page_width != width {
             let position = self.page_list.logical_scroll_top();
             let offset = if self.page_width > 0 && position.item_ix == self.page {
@@ -33,6 +160,7 @@ impl Viewer {
                 px(0.)
             };
             self.page_width = width;
+            self.document_scroll.update_page_starts(&self.pages, width);
             self.page_list.reset(self.pages.len());
             self.page_list.scroll_to(ListOffset {
                 item_ix: self.page,
@@ -72,13 +200,29 @@ impl Viewer {
         .absolute()
         .inset_0()
         .size_full();
-        let content = div()
+        let mut viewport = div()
             .id("horizontal-pages")
             .size_full()
             .bg(cx.theme().tiles)
             .overflow_x_scroll()
-            .child(pages)
-            .child(zoom_input);
+            .track_scroll(&self.document_scroll.horizontal)
+            .child(pages);
+        viewport.style().restrict_scroll_to_axis = Some(true);
+        let scrollbar = DocumentScrollbarHandle {
+            scroll: self.document_scroll.clone(),
+            pages: self.page_list.clone(),
+        };
+        let content = div()
+            .relative()
+            .size_full()
+            .child(viewport)
+            .child(zoom_input)
+            .child(
+                div()
+                    .absolute()
+                    .inset_0()
+                    .child(Scrollbar::new(&scrollbar).scrollbar_show(ScrollbarShow::Always)),
+            );
         let has_selection = self
             .document_selection
             .is_some_and(|selection| selection.anchor != selection.head);
@@ -96,7 +240,7 @@ impl Viewer {
             return div().into_any_element();
         };
         let width = self.page_width as f32;
-        let height = width * size.height / size.width;
+        let height = page_image_height(self.page_width, &size);
         let render_width = (width * window.scale_factor()).clamp(64., 4096.) as u32;
         let key = (self.generation, index, render_width);
         let image = self.request_page(index, render_width, cx).or_else(|| {
@@ -110,7 +254,7 @@ impl Viewer {
         });
         let mut page = div()
             .w(px(width))
-            .h(px(height))
+            .h(height)
             .bg(cx.theme().background)
             .flex_none();
         if let Some(image) = image {
@@ -256,9 +400,13 @@ impl Viewer {
             .flex()
             .flex_col()
             .items_center()
-            .py_3()
-            .gap_2()
-            .child(div().child(format!("Page {}", index + 1)))
+            .py(PAGE_PADDING)
+            .gap(PAGE_GAP)
+            .child(
+                div()
+                    .h(PAGE_LABEL_HEIGHT)
+                    .child(format!("Page {}", index + 1)),
+            )
             .when_some(self.text_errors.get(&index), |d, error| {
                 d.child(
                     div().child(error.clone()).child(

@@ -5,6 +5,7 @@ use crate::core::services::{
     history::{History, HistoryScope, ReadingPosition},
     paths::AppPaths,
 };
+use crate::pages::document::DocumentScroll;
 use gpui::{prelude::*, *};
 use gpui_component::input::{Input, InputState};
 use gpui_component::menu::{ContextMenuExt, DropdownMenu, PopupMenuItem};
@@ -183,6 +184,7 @@ pub struct Viewer {
     pub pending: std::collections::HashSet<(u64, usize, u32)>,
     pub render_errors: std::collections::HashMap<(u64, usize, u32), String>,
     pub page_list: ListState,
+    pub(crate) document_scroll: DocumentScroll,
     pub page_width: u32,
     pub fit: u8,
     pub page_input: Entity<InputState>,
@@ -245,6 +247,7 @@ impl Viewer {
             pending: Default::default(),
             render_errors: Default::default(),
             page_list: ListState::new(0, ListAlignment::Top, px(300.)),
+            document_scroll: DocumentScroll::default(),
             page_width: 0,
             fit: 1,
             page_input: cx.new(|cx| InputState::new(window, cx).placeholder("Page #")),
@@ -617,6 +620,7 @@ impl Viewer {
                         this.page = 0;
                         this.page_input_page = None;
                         this.page_width = 0;
+                        this.document_scroll = DocumentScroll::default();
                         this.pending.clear();
                         this.render_errors.clear();
                         this.active_sheet = 0;
@@ -712,6 +716,9 @@ impl Viewer {
 }
 impl Render for Viewer {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if let Some(page) = self.document_scroll.take_scrollbar_page() {
+            self.page = page;
+        }
         let reader_width = self.reader_pane_width(window);
         let toolbar_above_drawer = reader_width < MIN_DOCUMENT_TOOLBAR_WIDTH;
         let content = div()
