@@ -19,6 +19,50 @@ impl PdfGlyph {
     }
 }
 
+#[derive(Default)]
+struct PdfTextRun {
+    glyphs: Vec<PdfGlyph>,
+    baseline: Option<f32>,
+}
+
+impl PdfTextRun {
+    fn left(&self) -> f32 {
+        self.glyphs
+            .iter()
+            .filter_map(|glyph| glyph.bounds.as_ref().map(|rect| rect.x))
+            .fold(f32::INFINITY, f32::min)
+    }
+}
+
+fn page_text_in_selection_order(mut runs: Vec<PdfTextRun>) -> PageText {
+    // PDF content streams can paint text long after its visual neighbors.
+    // Sort by baseline before assigning the byte offsets used for selection.
+    let baseline = |run: &PdfTextRun| run.baseline.unwrap_or(f32::INFINITY);
+    runs.sort_by(|a, b| baseline(a).total_cmp(&baseline(b)));
+    let mut page = PageText::default();
+    let mut remaining = runs.as_mut_slice();
+    while let Some(first) = remaining.first() {
+        let top = baseline(first);
+        let row_len = remaining.partition_point(|run| baseline(run) <= top + 1.5);
+        let (row, rest) = remaining.split_at_mut(row_len);
+        // Leave runs without geometry in their original order.
+        if top.is_finite() {
+            row.sort_by(|a, b| a.left().total_cmp(&b.left()));
+        }
+        if !page.text.is_empty() {
+            page.push("\n", None);
+        }
+        for (index, run) in row.iter().enumerate() {
+            if index > 0 {
+                page.push(if top.is_finite() { " " } else { "\n" }, None);
+            }
+            append_pdf_line(&mut page, &run.glyphs);
+        }
+        remaining = rest;
+    }
+    page
+}
+
 fn append_pdf_line(page: &mut PageText, line: &[PdfGlyph]) {
     let right_to_left = |c| matches!(bidi_class(c), BidiClass::R | BidiClass::AL);
     if !line.iter().any(|glyph| right_to_left(glyph.value)) {
@@ -194,16 +238,17 @@ impl PdfDocument {
                                 let _ = reply.send((|| {
                                     let page = doc.pages().get(i32::try_from(index)?)?;
                                     let text = page.text()?;
-                                    let mut result = PageText::default();
-                                    let mut line = Vec::new();
+                                    let page_height = page.height().value;
+                                    let mut runs = Vec::new();
+                                    let mut run = PdfTextRun::default();
                                     for character in text.chars().iter() {
                                         let Some(value) = character.unicode_char() else {
                                             continue;
                                         };
                                         if matches!(value, '\r' | '\n') {
-                                            append_pdf_line(&mut result, &line);
-                                            line.clear();
-                                            result.push(value.encode_utf8(&mut [0; 4]), None);
+                                            if !run.glyphs.is_empty() {
+                                                runs.push(std::mem::take(&mut run));
+                                            }
                                             continue;
                                         }
                                         let bounds = character
@@ -212,14 +257,23 @@ impl PdfDocument {
                                             .ok()
                                             .map(|bounds| SearchRect {
                                                 x: bounds.left().value,
-                                                y: page.height().value - bounds.top().value,
+                                                y: page_height - bounds.top().value,
                                                 width: bounds.width().value,
                                                 height: bounds.height().value,
                                             });
-                                        line.push(PdfGlyph { value, bounds });
+                                        if run.baseline.is_none() && !value.is_whitespace() {
+                                            run.baseline = character
+                                                .origin_y()
+                                                .ok()
+                                                .map(|origin| page_height - origin.value)
+                                                .filter(|y| y.is_finite());
+                                        }
+                                        run.glyphs.push(PdfGlyph { value, bounds });
                                     }
-                                    append_pdf_line(&mut result, &line);
-                                    Ok(result)
+                                    if !run.glyphs.is_empty() {
+                                        runs.push(run);
+                                    }
+                                    Ok(page_text_in_selection_order(runs))
                                 })());
                             }
                             Request::Search(index, query, reply) => {
@@ -288,6 +342,38 @@ impl PdfDocument {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn selection_follows_visible_lines_when_pdf_draw_order_differs() {
+        let run = |text: &str, x: f32, y: f32| PdfTextRun {
+            baseline: Some(y + 10.),
+            glyphs: text
+                .chars()
+                .enumerate()
+                .map(|(index, value)| PdfGlyph {
+                    value,
+                    bounds: Some(SearchRect {
+                        x: x + index as f32 * 8.,
+                        y,
+                        width: 8.,
+                        height: 10.,
+                    }),
+                })
+                .collect(),
+        };
+        let page = page_text_in_selection_order(vec![
+            run("TekUp", 10., 10.),
+            run("Cours", 10., 38.),
+            run("Autre poste", 10., 52.),
+            run("Enseignant", 10., 24.),
+            run("2022", 120., 10.5),
+        ]);
+        assert_eq!(page.text, "TekUp 2022\nEnseignant\nCours\nAutre poste");
+        let start = page.hit_test(10., 29.).unwrap();
+        let end = page.hit_test(49., 43.).unwrap();
+        assert_eq!(&page.text[start..end], "Enseignant\nCours");
+        assert_eq!(page.selection_rects(start..end).len(), 2);
+    }
 
     #[test]
     fn arabic_pdf_drag_keeps_reading_order_and_reverses_glyph_edges() {
