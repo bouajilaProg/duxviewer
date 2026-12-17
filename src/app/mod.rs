@@ -611,11 +611,11 @@ impl Viewer {
                     }
                 }
             });
-            tracing::info!(elapsed_ms = started.elapsed().as_millis() as u64, format = ?document.format, "Document opened");
             let text_reader = document
                 .text_document_mut()
                 .map(|text| crate::pages::text::TextReader::open(text, &highlight_theme))
                 .transpose()?;
+            tracing::info!(elapsed_ms = started.elapsed().as_millis() as u64, format = ?document.format, "Document opened");
             anyhow::Ok((document, path, files, saved, revision, text_reader))
         });
         self.load_task = Some(cx.spawn(async move |this, cx| {

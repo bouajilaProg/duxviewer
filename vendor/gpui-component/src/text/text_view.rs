@@ -50,23 +50,18 @@ struct TextViewElement {
 impl RenderOnce for TextViewElement {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         self.state.update(cx, |state, cx| {
-            v_flex()
-                .size_full()
-                .map(|this| match &mut state.parsed_result {
-                    Some(Ok(content)) => this.child(content.root_node.render_root(
-                        self.list_state.clone(),
-                        &content.node_cx,
-                        window,
-                        cx,
-                    )),
-                    Some(Err(err)) => this.child(
-                        v_flex()
-                            .gap_1()
-                            .child("Failed to parse content")
-                            .child(err.to_string()),
-                    ),
-                    None => this,
-                })
+            v_flex().size_full().map(|this| match &state.parsed_result {
+                Some(Ok(content)) => {
+                    this.child(content.render_root(self.list_state.clone(), window, cx))
+                }
+                Some(Err(err)) => this.child(
+                    v_flex()
+                        .gap_1()
+                        .child("Failed to parse content")
+                        .child(err.to_string()),
+                ),
+                None => this,
+            })
         })
     }
 }
@@ -104,14 +99,14 @@ pub struct TextView {
 }
 
 #[derive(PartialEq)]
-#[derive(Clone)]
 pub(crate) struct ParsedContent {
     pub(crate) root_node: node::Node,
     pub(crate) node_cx: node::NodeContext,
+    pub(super) items: Vec<node::ListItem>,
 }
 
 /// Render data prepared from a Markdown syntax tree before laying out the view.
-pub struct PreparedMarkdown(ParsedContent);
+pub struct PreparedMarkdown(Arc<ParsedContent>);
 
 impl PreparedMarkdown {
     pub fn with_local_images(
@@ -127,7 +122,7 @@ impl PreparedMarkdown {
         let root_node =
             super::format::markdown::ast_to_node(tree, &style, &mut node_cx, highlight_theme);
         node_cx.local_images = None;
-        Self(ParsedContent { root_node, node_cx })
+        Self(Arc::new(ParsedContent::new(root_node, node_cx)))
     }
 }
 
@@ -152,7 +147,7 @@ struct UpdateFuture {
     current_text: SharedString,
     timer: Timer,
     rx: Pin<Box<smol::channel::Receiver<Update>>>,
-    tx_result: smol::channel::Sender<Result<ParsedContent, SharedString>>,
+    tx_result: smol::channel::Sender<Result<Arc<ParsedContent>, SharedString>>,
     delay: Duration,
     code_block_actions: Option<Arc<CodeBlockActionsFn>>,
 }
@@ -165,7 +160,7 @@ impl UpdateFuture {
         text: SharedString,
         highlight_theme: Arc<HighlightTheme>,
         rx: smol::channel::Receiver<Update>,
-        tx_result: smol::channel::Sender<Result<ParsedContent, SharedString>>,
+        tx_result: smol::channel::Sender<Result<Arc<ParsedContent>, SharedString>>,
         delay: Duration,
         code_block_actions: Option<Arc<CodeBlockActionsFn>>,
     ) -> Self {
@@ -245,7 +240,7 @@ enum InitState {
 pub(crate) struct TextViewState {
     parent_entity: Option<EntityId>,
     tx: Option<smol::channel::Sender<Update>>,
-    parsed_result: Option<Result<ParsedContent, SharedString>>,
+    parsed_result: Option<Result<Arc<ParsedContent>, SharedString>>,
     focus_handle: Option<FocusHandle>,
     copy_menu_focus: Option<FocusHandle>,
     /// The bounds of the text view
@@ -259,7 +254,7 @@ pub(crate) struct TextViewState {
 }
 
 impl TextViewState {
-    fn new(cx: &mut Context<TextViewState>) -> Self {
+    fn new(overdraw: Pixels, cx: &mut Context<TextViewState>) -> Self {
         let focus_handle = cx.focus_handle();
         Self {
             parent_entity: None,
@@ -271,7 +266,7 @@ impl TextViewState {
             selection_positions: (None, None),
             is_selecting: false,
             is_selectable: false,
-            list_state: ListState::new(0, gpui::ListAlignment::Top, px(1000.)),
+            list_state: ListState::new(0, gpui::ListAlignment::Top, overdraw),
         }
     }
 }
@@ -416,7 +411,7 @@ impl TextView {
         let id = id.into();
         let state =
             window.use_keyed_state(SharedString::from(format!("{}/state", id)), cx, |_, cx| {
-                let mut state = TextViewState::new(cx);
+                let mut state = TextViewState::new(px(256.), cx);
                 state.parsed_result = Some(Ok(markdown.0.clone()));
                 state
             });
@@ -464,7 +459,7 @@ impl TextView {
         let highlight_theme = cx.theme().highlight_theme.clone();
         let state =
             window.use_keyed_state(SharedString::from(format!("{}/state", id)), cx, |_, cx| {
-                TextViewState::new(cx)
+                TextViewState::new(px(1000.), cx)
             });
         let init_state = Self::create_init_state(
             TextViewType::Markdown,
@@ -500,7 +495,7 @@ impl TextView {
         let highlight_theme = cx.theme().highlight_theme.clone();
         let state =
             window.use_keyed_state(SharedString::from(format!("{}/state", id)), cx, |_, cx| {
-                TextViewState::new(cx)
+                TextViewState::new(px(1000.), cx)
             });
         let init_state =
             Self::create_init_state(TextViewType::Html, &html, &highlight_theme, &state, cx);
@@ -635,7 +630,7 @@ impl Element for TextView {
             let code_block_actions = self.code_block_actions.clone();
             let (tx, rx) = smol::channel::unbounded::<Update>();
             let (tx_result, rx_result) =
-                smol::channel::unbounded::<Result<ParsedContent, SharedString>>();
+                smol::channel::unbounded::<Result<Arc<ParsedContent>, SharedString>>();
             let parsed_result = parse_content(
                 type_,
                 &text,
@@ -863,7 +858,7 @@ fn parse_content(
     style: TextViewStyle,
     highlight_theme: &HighlightTheme,
     code_block_actions: &Option<Arc<CodeBlockActionsFn>>,
-) -> Result<ParsedContent, SharedString> {
+) -> Result<Arc<ParsedContent>, SharedString> {
     let mut node_cx = NodeContext {
         style: style.clone(),
         code_block_actions: code_block_actions.clone(),
@@ -876,7 +871,7 @@ fn parse_content(
         }
         TextViewType::Html => super::format::html::parse(text, &mut node_cx),
     };
-    res.map(move |root_node| ParsedContent { root_node, node_cx })
+    res.map(move |root_node| Arc::new(ParsedContent::new(root_node, node_cx)))
 }
 
 fn selection_bounds(

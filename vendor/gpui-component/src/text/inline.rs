@@ -29,7 +29,6 @@ pub(super) struct Inline {
 /// The inline text state, used RefCell to keep the selection state.
 #[derive(Debug, Default, PartialEq)]
 pub(crate) struct InlineState {
-    hovered_index: Option<usize>,
     /// The text that actually rendering, matched with selection.
     pub(super) text: SharedString,
     pub(super) selection: Option<Selection>,
@@ -60,20 +59,14 @@ impl Inline {
         }
     }
 
-    /// Get link at given mouse position.
-    fn link_for_position(
+    /// Get the index of the link at the given mouse position.
+    fn link_index_at(
         layout: &TextLayout,
-        links: &Vec<(Range<usize>, LinkMark)>,
+        links: &[(Range<usize>, LinkMark)],
         position: Point<Pixels>,
-    ) -> Option<LinkMark> {
+    ) -> Option<usize> {
         let offset = layout.index_for_position(position).ok()?;
-        for (range, link) in links.iter() {
-            if range.contains(&offset) {
-                return Some(link.clone());
-            }
-        }
-
-        None
+        links.iter().position(|(range, _)| range.contains(&offset))
     }
 
     /// Paint selected bounds for debug.
@@ -293,7 +286,6 @@ impl Element for Inline {
         window: &mut Window,
         cx: &mut App,
     ) {
-        let current_view = window.current_view();
         let hitbox = prepaint;
         let mut state = self.state.lock().unwrap();
 
@@ -311,31 +303,38 @@ impl Element for Inline {
             window.set_cursor_style(CursorStyle::IBeam, &hitbox);
         }
 
-        // link cursor pointer
-        let mouse_position = window.mouse_position();
-        if let Some(_) = Self::link_for_position(&text_layout, &self.links, mouse_position) {
-            window.set_cursor_style(CursorStyle::PointingHand, &hitbox);
-        }
-
         if let Some(selection) = &state.selection {
             Self::paint_selection(selection, &text_layout, &bounds, window, cx);
+        }
+
+        if self.links.is_empty() {
+            return;
+        }
+
+        let current_view = window.current_view();
+        let mut hovered_link =
+            Self::link_index_at(&text_layout, &self.links, window.mouse_position());
+        if hovered_link.is_some() {
+            window.set_cursor_style(CursorStyle::PointingHand, hitbox);
         }
 
         // mouse move, update hovered link
         window.on_mouse_event({
             let hitbox = hitbox.clone();
             let text_layout = text_layout.clone();
-            let mut hovered_index = state.hovered_index;
+            let links = self.links.clone();
             move |event: &MouseMoveEvent, phase, window, cx| {
-                if !phase.bubble() || !hitbox.is_hovered(window) {
+                if !phase.bubble() {
                     return;
                 }
 
-                let current = hovered_index;
-                let updated = text_layout.index_for_position(event.position).ok();
-                //  notify update when hovering over different links
-                if current != updated {
-                    hovered_index = updated;
+                let updated = if hitbox.is_hovered(window) {
+                    Self::link_index_at(&text_layout, &links, event.position)
+                } else {
+                    None
+                };
+                if hovered_link != updated {
+                    hovered_link = updated;
                     cx.notify(current_view);
                 }
             }
@@ -352,11 +351,9 @@ impl Element for Inline {
                         return;
                     }
 
-                    if let Some(link) =
-                        Self::link_for_position(&text_layout, &links, event.position)
-                    {
+                    if let Some(index) = Self::link_index_at(&text_layout, &links, event.position) {
                         cx.stop_propagation();
-                        cx.open_url(&link.url);
+                        cx.open_url(&links[index].1.url);
                     }
                 }
             });
