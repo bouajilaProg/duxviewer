@@ -108,12 +108,12 @@ impl FilesPathInput {
     }
 }
 
-fn resolve_directory_input(
+fn resolve_path_input(
     value: &str,
     directory: Option<&Path>,
     home: Option<&Path>,
 ) -> anyhow::Result<PathBuf> {
-    anyhow::ensure!(!value.is_empty(), "Enter a folder path");
+    anyhow::ensure!(!value.is_empty(), "Enter a folder or file path");
     if value == "~"
         || value
             .strip_prefix('~')
@@ -133,7 +133,7 @@ fn resolve_directory_input(
 }
 
 #[derive(Default)]
-struct DirectoryCompletion {
+struct PathCompletion {
     completed_path: Option<String>,
     suggestions: Vec<PathSuggestion>,
 }
@@ -141,16 +141,17 @@ struct DirectoryCompletion {
 struct PathSuggestion {
     name: String,
     value: String,
+    directory: bool,
 }
 
-fn directory_completion(
+fn path_completion(
     value: &str,
     directory: Option<&Path>,
     home: Option<&Path>,
-) -> Option<DirectoryCompletion> {
+) -> Option<PathCompletion> {
     let separator = std::path::MAIN_SEPARATOR;
     if value == "~" {
-        return home.map(|_| DirectoryCompletion {
+        return home.map(|_| PathCompletion {
             completed_path: Some(format!("~{separator}")),
             suggestions: Vec::new(),
         });
@@ -159,15 +160,15 @@ fn directory_completion(
         .rfind(std::path::is_separator)
         .map_or(("", value), |index| value.split_at(index + 1));
     if matches!(prefix, "." | "..") {
-        return resolve_directory_input(value, directory, home)
+        return resolve_path_input(value, directory, home)
             .ok()
             .filter(|path| path.is_dir())
-            .map(|_| DirectoryCompletion {
+            .map(|_| PathCompletion {
                 completed_path: Some(format!("{value}{separator}")),
                 suggestions: Vec::new(),
             });
     }
-    let folder = resolve_directory_input(
+    let folder = resolve_path_input(
         if parent.is_empty() { "." } else { parent },
         directory,
         home,
@@ -178,42 +179,58 @@ fn directory_completion(
         .flatten()
         .filter_map(|entry| {
             let name = entry.file_name().into_string().ok()?;
-            (name.starts_with(prefix) && entry.path().is_dir()).then_some(name)
+            if !name.starts_with(prefix) {
+                return None;
+            }
+            let path = entry.path();
+            let kind = path.metadata().ok()?.file_type();
+            let directory = kind.is_dir();
+            if !(directory || kind.is_file() && folder::supported(&path)) {
+                return None;
+            }
+            let suffix = if directory {
+                std::path::MAIN_SEPARATOR_STR
+            } else {
+                ""
+            };
+            Some(PathSuggestion {
+                value: format!("{parent}{name}{suffix}"),
+                name,
+                directory,
+            })
         })
         .collect();
-    matches.sort_by(|a, b| natord::compare(a, b).then_with(|| a.cmp(b)));
+    matches.sort_by(|a, b| natord::compare(&a.name, &b.name).then_with(|| a.name.cmp(&b.name)));
     let first = matches.first()?;
-    let mut common = first.as_str();
-    for name in &matches[1..] {
+    let mut common = first.name.as_str();
+    for entry in &matches[1..] {
         let length = common
             .chars()
-            .zip(name.chars())
+            .zip(entry.name.chars())
             .take_while(|(a, b)| a == b)
             .map(|(ch, _)| ch.len_utf8())
             .sum();
         common = &common[..length];
     }
     let completed_path = if matches.len() == 1 {
-        Some(format!("{parent}{first}{separator}"))
-    } else if matches.iter().any(|name| name == prefix) {
-        Some(format!("{parent}{prefix}{separator}"))
+        Some(first.value.clone())
+    } else if let Some(exact) = matches.iter().find(|entry| entry.name == prefix) {
+        Some(exact.value.clone())
     } else if common.len() > prefix.len() {
         Some(format!("{parent}{common}"))
     } else {
         None
     };
-    let suggestions = matches
-        .into_iter()
-        .take(MAX_PATH_SUGGESTIONS)
-        .map(|name| PathSuggestion {
-            value: format!("{parent}{name}{separator}"),
-            name,
-        })
-        .collect();
-    Some(DirectoryCompletion {
+    matches.truncate(MAX_PATH_SUGGESTIONS);
+    Some(PathCompletion {
         completed_path,
-        suggestions,
+        suggestions: matches,
     })
+}
+
+enum FilesDestination {
+    Folder(PathBuf, Contents),
+    Document(PathBuf),
 }
 
 fn constrained_files_width(width: Pixels, viewport: Pixels) -> Pixels {
@@ -399,7 +416,7 @@ impl Viewer {
         self.clear_files_suggestions();
         let value = self.files_path.input.read(cx).value();
         let home = directories::BaseDirs::new();
-        match resolve_directory_input(
+        match resolve_path_input(
             &value,
             self.files_sidebar.directory(),
             home.as_ref().map(directories::BaseDirs::home_dir),
@@ -474,7 +491,7 @@ impl Viewer {
             let completion = executor
                 .spawn(async move {
                     let home = directories::BaseDirs::new();
-                    directory_completion(
+                    path_completion(
                         &query,
                         directory.as_deref(),
                         home.as_ref().map(directories::BaseDirs::home_dir),
@@ -624,13 +641,17 @@ impl Viewer {
         cx: &mut Context<Self>,
     ) {
         self.files_path.error = None;
+        let allow_document = entered.is_some();
         self.files_path.submitted = entered;
         self.files_sidebar.revision += 1;
         let current = self.current.clone();
         let worker = cx.background_executor().spawn(async move {
-            let directory = path.canonicalize()?;
-            let contents = folder::scan(&directory, current.as_deref())?;
-            anyhow::Ok((directory, contents))
+            let path = path.canonicalize()?;
+            if allow_document && path.is_file() {
+                return Ok(FilesDestination::Document(path));
+            }
+            let contents = folder::scan(&path, current.as_deref())?;
+            anyhow::Ok(FilesDestination::Folder(path, contents))
         });
         self.files_sidebar.browse_task = Some(cx.spawn(async move |this, cx| {
             let result = worker.await;
@@ -638,12 +659,13 @@ impl Viewer {
                 this.files_sidebar.browse_task = None;
                 let entered = this.files_path.submitted.take().is_some();
                 match result {
-                    Ok((directory, contents)) => {
+                    Ok(FilesDestination::Folder(directory, contents)) => {
                         this.files_sidebar
                             .update_location(directory, contents, index);
                     }
+                    Ok(FilesDestination::Document(path)) => this.open_path(path, cx),
                     Err(error) if entered => {
-                        this.files_path.error = Some(format!("Cannot open folder: {error:#}"));
+                        this.files_path.error = Some(format!("Cannot open path: {error:#}"));
                     }
                     Err(error) => this.show_notice(format!("Cannot open folder: {error:#}"), cx),
                 }
@@ -965,7 +987,16 @@ impl Viewer {
                                 row.bg(background.blend(highlight))
                             })
                             .hover(|row| row.bg(background.blend(highlight)))
-                            .child(Icon::empty().path(FOLDER_ICON).size(px(14.)).flex_none())
+                            .child(
+                                Icon::empty()
+                                    .path(if suggestion.directory {
+                                        FOLDER_ICON
+                                    } else {
+                                        "icons/file.svg"
+                                    })
+                                    .size(px(14.))
+                                    .flex_none(),
+                            )
                             .child(div().min_w_0().truncate().child(suggestion.name.clone()))
                             .on_mouse_down(
                                 MouseButton::Left,
@@ -1331,7 +1362,7 @@ impl Viewer {
 mod tests {
     use super::{
         Contents, FilesSidebar, ROW_HEIGHT, centered_offset, constrained_files_width,
-        directory_completion, resolve_directory_input,
+        path_completion, resolve_path_input,
     };
     use gpui::px;
     use std::path::PathBuf;
@@ -1342,7 +1373,7 @@ mod tests {
         let viewed = root.path().join("Viewed");
         let home = root.path().join("Home");
         let absolute = root.path().join("Other folder");
-        let resolve = |input| resolve_directory_input(input, Some(&viewed), Some(&home));
+        let resolve = |input| resolve_path_input(input, Some(&viewed), Some(&home));
 
         assert_eq!(
             resolve("../Other folder").unwrap(),
@@ -1355,32 +1386,42 @@ mod tests {
     }
 
     #[test]
-    fn tab_completes_directory_names_without_completing_files() {
+    fn address_bar_completes_folders_and_viewable_files() {
         let root = tempfile::tempdir().unwrap();
         std::fs::create_dir_all(root.path().join("Work Folder/Éléments")).unwrap();
         std::fs::create_dir(root.path().join("Work Files")).unwrap();
         std::fs::write(root.path().join("Work.txt"), "").unwrap();
+        std::fs::write(root.path().join("Work.bin"), "").unwrap();
         let complete = |input| {
-            directory_completion(input, Some(root.path()), Some(root.path()))
+            path_completion(input, Some(root.path()), Some(root.path()))
                 .and_then(|result| result.completed_path)
         };
         let separator = std::path::MAIN_SEPARATOR;
 
-        assert_eq!(complete("Work"), Some("Work F".into()));
+        assert_eq!(complete("Work "), Some("Work F".into()));
         assert_eq!(complete("Work Fo"), Some(format!("Work Folder{separator}")));
         assert_eq!(
             complete("~/Work Folder/É"),
             Some(format!("~/Work Folder/Éléments{separator}"))
         );
-        assert_eq!(complete("Work.txt"), None);
+        assert_eq!(complete("Work.t"), Some("Work.txt".into()));
+        assert_eq!(complete("Work.bin"), None);
 
-        let live = directory_completion("Work", Some(root.path()), Some(root.path())).unwrap();
-        let suggestions: Vec<_> = live
+        let live = path_completion("Work", Some(root.path()), Some(root.path())).unwrap();
+        let mut suggestions: Vec<_> = live
             .suggestions
             .iter()
-            .map(|item| item.name.as_str())
+            .map(|item| (item.name.as_str(), item.directory))
             .collect();
-        assert_eq!(suggestions, ["Work Files", "Work Folder"]);
+        suggestions.sort_unstable();
+        assert_eq!(
+            suggestions,
+            [
+                ("Work Files", true),
+                ("Work Folder", true),
+                ("Work.txt", false)
+            ]
+        );
     }
 
     #[test]
@@ -1436,5 +1477,25 @@ mod tests {
         sidebar.update_location(third.clone(), Contents::default(), None);
         assert_eq!(sidebar.directory(), Some(third.as_path()));
         assert_eq!(sidebar.history, [first, third]);
+    }
+
+    #[test]
+    fn opened_document_updates_the_folder_and_highlight() {
+        let mut sidebar = FilesSidebar::default();
+        sidebar.update_location(PathBuf::from("first"), Contents::default(), None);
+        let file = PathBuf::from("second/report.pdf");
+        let listing = Contents {
+            files: vec![file.clone()],
+            ..Contents::default()
+        };
+
+        sidebar.document_opened(&file, Some(listing), sidebar.revision);
+
+        assert_eq!(sidebar.directory(), file.parent());
+        assert_eq!(
+            sidebar.history,
+            [PathBuf::from("first"), PathBuf::from("second")]
+        );
+        assert!(sidebar.active_row(Some(&file)).is_some());
     }
 }

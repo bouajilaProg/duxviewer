@@ -56,7 +56,7 @@ pub(super) static SHORTCUT_GROUPS: &[(&str, &[Shortcut])] = &[
     (
         "Files",
         &[
-            shortcut!("open", "Open document", Open, false, ["ctrl-o"]),
+            shortcut!("open", "Open", Open, false, ["ctrl-o"]),
             shortcut!(
                 "focus_files_path",
                 "Focus folder path",

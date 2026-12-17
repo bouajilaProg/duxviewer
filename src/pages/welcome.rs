@@ -210,7 +210,7 @@ impl Viewer {
                         Button::new("welcome-open")
                             .primary()
                             .mt_2()
-                            .label("Open document")
+                            .label("Open")
                             .on_click(
                                 cx.listener(|this, _, window, cx| this.open_dialog(window, cx)),
                             ),

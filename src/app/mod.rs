@@ -110,8 +110,6 @@ actions!(
     [
         Open,
         FocusFilesPath,
-        OpenAsText,
-        OpenAsBinary,
         ClearRecentFiles,
         ClearReadingPositions,
         ClearSessionHistory,
@@ -538,25 +536,16 @@ impl Viewer {
             .detach();
             return;
         }
-        self.open_dialog_as(OpenMode::Auto, cx);
-    }
-
-    fn open_dialog_as(&mut self, mode: OpenMode, cx: &mut Context<Self>) {
-        let prompt = match mode {
-            OpenMode::Auto => "Open document",
-            OpenMode::Text => "Open as text",
-            OpenMode::Binary => "Open as binary",
-        };
         let task = cx.prompt_for_paths(PathPromptOptions {
             files: true,
             directories: false,
             multiple: false,
-            prompt: Some(prompt.into()),
+            prompt: Some("Open".into()),
         });
         cx.spawn(async move |this, cx| match task.await {
             Ok(Ok(Some(paths))) => {
                 if let Some(path) = paths.into_iter().next() {
-                    let _ = this.update(cx, |this, cx| this.load_path_as(path, None, mode, cx));
+                    let _ = this.update(cx, |this, cx| this.open_path(path, cx));
                 }
             }
             Ok(Err(error)) => {
@@ -763,12 +752,6 @@ impl Render for Viewer {
             .on_action(cx.listener(|this, _: &Open, window, cx| this.open_dialog(window, cx)))
             .on_action(cx.listener(|this, _: &FocusFilesPath, window, cx| {
                 this.focus_files_path(window, cx);
-            }))
-            .on_action(
-                cx.listener(|this, _: &OpenAsText, _, cx| this.open_dialog_as(OpenMode::Text, cx)),
-            )
-            .on_action(cx.listener(|this, _: &OpenAsBinary, _, cx| {
-                this.open_dialog_as(OpenMode::Binary, cx)
             }))
             .on_action(cx.listener(|this, _: &ClearRecentFiles, _, cx| {
                 this.clear_history(HistoryScope::Recent, cx)
@@ -1158,14 +1141,15 @@ impl Viewer {
                     .compact()
                     .label("File")
                     .dropdown_menu(move |menu, _, _| {
-                        menu.action_context(file_focus.clone())
-                            .menu("Open document…", Box::new(Open))
-                            .menu("Open as text…", Box::new(OpenAsText))
-                            .menu("Open as binary…", Box::new(OpenAsBinary))
-                            .menu("Home", Box::new(Home))
-                            .menu_with_disabled("Copy file path", Box::new(CopyFilePath), !has_file)
-                            .separator()
-                            .menu("Quit", Box::new(Quit))
+                        let menu = menu.action_context(file_focus.clone())
+                            .menu("Open…", Box::new(Open))
+                            .menu("Home", Box::new(Home));
+                        let menu = if has_file {
+                            menu.menu("Copy file path", Box::new(CopyFilePath))
+                        } else {
+                            menu.label("Copy file path")
+                        };
+                        menu.separator().menu("Quit", Box::new(Quit))
                     }),
             )
             .child(
