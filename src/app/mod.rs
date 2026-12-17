@@ -25,7 +25,7 @@ mod settings;
 mod shortcuts;
 mod theme;
 use crate::core::document::opened::OpenMode;
-use files::FilesSidebar;
+use files::{FilesPathInput, FilesSidebar};
 use search::SearchUi;
 use settings::{HistoryPreferences, Preferences};
 use std::{borrow::Cow, path::PathBuf};
@@ -60,6 +60,10 @@ const APP_ASSETS: &[(&str, &[u8])] = &[
     (
         "icons/folder.svg",
         include_bytes!("../../assets/icons/folder.svg"),
+    ),
+    (
+        "icons/folder-open.svg",
+        include_bytes!("../../assets/icons/folder-open.svg"),
     ),
     (
         "icons/arrow-left.svg",
@@ -105,6 +109,7 @@ actions!(
     duxviewer,
     [
         Open,
+        FocusFilesPath,
         OpenAsText,
         OpenAsBinary,
         ClearRecentFiles,
@@ -177,6 +182,7 @@ pub struct Viewer {
     text_scroll: ScrollHandle,
     folder_watch: Option<Task<()>>,
     files_sidebar: FilesSidebar,
+    files_path: FilesPathInput,
     pub focus: FocusHandle,
     pub page: usize,
     pub zoom: f32,
@@ -240,6 +246,7 @@ impl Viewer {
             text_scroll: ScrollHandle::new(),
             folder_watch: None,
             files_sidebar: FilesSidebar::default(),
+            files_path: FilesPathInput::new(window, cx),
             focus: cx.focus_handle(),
             page: 0,
             zoom: 1.0,
@@ -514,7 +521,23 @@ impl Viewer {
         self.document = None;
         cx.notify();
     }
-    pub fn open_dialog(&mut self, cx: &mut Context<Self>) {
+    pub fn open_dialog(&mut self, window: &Window, cx: &mut Context<Self>) {
+        // GPUI's picker cannot specify a starting directory. Keep its default
+        // behavior until there is a folder to pass to the native dialog.
+        if let Some(directory) = self.files_sidebar.directory() {
+            let picker = rfd::AsyncFileDialog::new()
+                .set_parent(window)
+                .set_title("Open File")
+                .set_directory(directory)
+                .pick_file();
+            cx.spawn(async move |this, cx| {
+                if let Some(file) = picker.await {
+                    let _ = this.update(cx, |this, cx| this.open_path(file.path().into(), cx));
+                }
+            })
+            .detach();
+            return;
+        }
         self.open_dialog_as(OpenMode::Auto, cx);
     }
 
@@ -716,6 +739,7 @@ impl Viewer {
 }
 impl Render for Viewer {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.sync_files_path(window, cx);
         if let Some(page) = self.document_scroll.take_scrollbar_page() {
             self.page = page;
         }
@@ -736,7 +760,10 @@ impl Render for Viewer {
                 "DuxViewer"
             })
             .track_focus(&self.focus)
-            .on_action(cx.listener(|this, _: &Open, _, cx| this.open_dialog(cx)))
+            .on_action(cx.listener(|this, _: &Open, window, cx| this.open_dialog(window, cx)))
+            .on_action(cx.listener(|this, _: &FocusFilesPath, window, cx| {
+                this.focus_files_path(window, cx);
+            }))
             .on_action(
                 cx.listener(|this, _: &OpenAsText, _, cx| this.open_dialog_as(OpenMode::Text, cx)),
             )
@@ -1405,6 +1432,7 @@ pub fn run(initial_path: Option<(PathBuf, OpenMode)>) {
         .with_assets(Assets)
         .run(move |cx: &mut App| {
             gpui_component::init(cx);
+            files::bind_path_keys(cx);
             cx.bind_keys([
                 KeyBinding::new("tab", NextFocus, Some("DuxViewer")),
                 KeyBinding::new("shift-tab", PreviousFocus, Some("DuxViewer")),

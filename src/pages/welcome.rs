@@ -211,7 +211,9 @@ impl Viewer {
                             .primary()
                             .mt_2()
                             .label("Open document")
-                            .on_click(cx.listener(|this, _, _, cx| this.open_dialog(cx))),
+                            .on_click(
+                                cx.listener(|this, _, window, cx| this.open_dialog(window, cx)),
+                            ),
                     )
                     .child(
                         div()

@@ -91,7 +91,7 @@ impl Preferences {
         let overrides = &mut preferences.shortcuts;
         let conflicts = shortcuts::conflicts(overrides);
         // A newly introduced default must not erase an existing custom binding.
-        for id in ["scroll_up", "scroll_down"] {
+        for id in ["scroll_up", "scroll_down", "focus_files_path"] {
             if conflicts.contains(id) && !overrides.contains_key(id) {
                 overrides.insert(id.into(), None);
             }
@@ -660,13 +660,16 @@ mod tests {
     }
 
     #[test]
-    fn a_saved_remap_takes_precedence_over_a_new_scroll_default() {
+    fn saved_remaps_take_precedence_over_new_defaults() {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path();
         let mut preferences = Preferences::default();
         preferences
             .shortcuts
             .insert("next_page".into(), Some("down".into()));
+        preferences
+            .shortcuts
+            .insert("find".into(), Some("ctrl-l".into()));
         preferences.save(path).unwrap();
         let shortcuts = Preferences::load(path).shortcuts;
         assert_eq!(
@@ -674,5 +677,10 @@ mod tests {
             Some("down")
         );
         assert_eq!(shortcuts.get("scroll_down"), Some(&None));
+        assert_eq!(
+            shortcuts.get("find").and_then(|key| key.as_deref()),
+            Some("ctrl-l")
+        );
+        assert_eq!(shortcuts.get("focus_files_path"), Some(&None));
     }
 }

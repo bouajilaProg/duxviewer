@@ -35,6 +35,7 @@ tracing = "0.1"
 tracing-appender = "0.2"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
 unicode-bidi = "=0.3.18"
+rfd = "=0.15.4"
 
 # GPUI 0.2.2 uses xattr 0.2 through zed-async-tar. Linux libc removed
 # the deprecated ENOATTR alias; keep the upstream crate with that fix only.

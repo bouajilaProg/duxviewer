@@ -58,6 +58,13 @@ pub(super) static SHORTCUT_GROUPS: &[(&str, &[Shortcut])] = &[
         &[
             shortcut!("open", "Open document", Open, false, ["ctrl-o"]),
             shortcut!(
+                "focus_files_path",
+                "Focus folder path",
+                FocusFilesPath,
+                false,
+                ["ctrl-l"]
+            ),
+            shortcut!(
                 "previous_file",
                 "Previous file",
                 PreviousFile,
@@ -221,11 +228,12 @@ pub(super) fn install(overrides: &Overrides, cx: &mut App) {
                 "DuxViewer && ScrollableDocument && !Input"
             } else if shortcut.pages_only {
                 "DuxViewer && PaginatedDocument && !Input"
-            } else if (shortcut.defaults.contains(&key)
-                && matches!(
-                    shortcut.id,
-                    "open" | "find" | "next_result" | "previous_result" | "quit"
-                ))
+            } else if shortcut.id == "focus_files_path"
+                || (shortcut.defaults.contains(&key)
+                    && matches!(
+                        shortcut.id,
+                        "open" | "find" | "next_result" | "previous_result" | "quit"
+                    ))
                 || (matches!(shortcut.id, "find" | "next_result" | "previous_result")
                     && Keystroke::parse(key).is_ok_and(|stroke| {
                         stroke
