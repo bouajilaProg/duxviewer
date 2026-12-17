@@ -10,6 +10,43 @@ use gpui_component::{
 };
 use std::ops::Range;
 
+struct SpreadsheetViewport(WeakEntity<Viewer>);
+
+impl UniformListDecoration for SpreadsheetViewport {
+    fn compute(
+        &self,
+        visible: Range<usize>,
+        _: Bounds<Pixels>,
+        _: Point<Pixels>,
+        _: Pixels,
+        _: usize,
+        _: &mut Window,
+        cx: &mut App,
+    ) -> AnyElement {
+        if !visible.is_empty() {
+            let _ = self.0.update(cx, |viewer, cx| {
+                viewer.row = visible.start;
+                viewer.request_rows(visible, cx);
+            });
+        }
+        Empty.into_any_element()
+    }
+}
+
+fn row_window(
+    visible: Range<usize>,
+    cached: Range<usize>,
+    total_rows: usize,
+) -> Option<Range<usize>> {
+    // Start the next read while there are still buffered rows on screen.
+    let required_start = visible.start.saturating_sub(12);
+    let required_end = visible.end.saturating_add(12).min(total_rows);
+    if visible.is_empty() || (cached.start <= required_start && cached.end >= required_end) {
+        return None;
+    }
+    Some(visible.start.saturating_sub(32)..visible.end.saturating_add(64).min(total_rows))
+}
+
 impl Viewer {
     pub fn spreadsheet_page(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let Some(sheet) = self.sheets.get(self.active_sheet).cloned() else {
@@ -190,8 +227,6 @@ impl Viewer {
         div().size_full().min_h_0().overflow_hidden().flex().flex_col().child(controls).when(self.format == Some(crate::core::document::Format::Csv) && self.sheet_options_visible, |d| d.child(delimiters)).child(selection).child(header)
             .child(if rows == 0 || sheet.columns == 0 { div().p_8().child("This sheet is empty.").into_any_element() } else {
                 let grid = uniform_list("grid", rows, cx.processor(|this, range: Range<usize>, _, cx| {
-                    this.row = range.start;
-                    this.request_rows(range.clone(), cx);
                     range.map(|row| {
                         let data = if this.loaded_columns == this.visible_columns { row.checked_sub(this.grid_start).and_then(|offset| this.grid_rows.get(offset)) } else { None };
                         div().id(("row", row)).flex().h(px(30.)).bg(if row % 2 == 0 { cx.theme().background } else { cx.theme().muted })
@@ -207,7 +242,12 @@ impl Viewer {
                                     }))
                             }))
                     }).collect()
-                })).track_scroll(self.grid_scroll.clone()).flex_1();
+                }))
+                    // GPUI also calls the row renderer for its row-zero sizing probe.
+                    // Only the viewport callback should trigger data loading.
+                    .with_decoration(SpreadsheetViewport(cx.weak_entity()))
+                    .track_scroll(self.grid_scroll.clone())
+                    .flex_1();
                 div()
                     .flex_1()
                     .min_h_0()
@@ -284,24 +324,22 @@ impl Viewer {
         }
         cx.notify();
     }
-    pub fn request_rows(&mut self, range: Range<usize>, cx: &mut Context<Self>) {
+    fn request_rows(&mut self, visible: Range<usize>, cx: &mut Context<Self>) {
         let columns = self.visible_columns.clone();
-        if self.grid_error.is_some()
-            || self.grid_pending
-            || (self.loaded_columns == columns
-                && range.start >= self.grid_start
-                && range.end <= self.grid_start + self.grid_rows.len())
-        {
+        if self.grid_error.is_some() || self.grid_pending {
             return;
         }
+        let cached = if self.loaded_columns == columns {
+            self.grid_start..self.grid_start + self.grid_rows.len()
+        } else {
+            0..0
+        };
+        let Some(rows) = row_window(visible, cached, self.sheets[self.active_sheet].rows) else {
+            return;
+        };
         let Some(document) = self.document.clone() else {
             return;
         };
-        let rows = range.start.saturating_sub(32)
-            ..range
-                .end
-                .saturating_add(64)
-                .min(self.sheets[self.active_sheet].rows);
         let generation = self.generation;
         let active = self.active_sheet;
         self.grid_pending = true;
@@ -325,8 +363,8 @@ impl Viewer {
                         this.grid_rows = rows;
                         this.grid_start = start;
                         this.loaded_columns = columns;
-                        if let Some((_, cell)) = this.selection {
-                            this.selected_text = cell
+                        if let Some((_, cell)) = this.selection
+                            && let Some(value) = cell
                                 .row
                                 .checked_sub(start)
                                 .and_then(|r| this.grid_rows.get(r))
@@ -335,8 +373,8 @@ impl Viewer {
                                         .checked_sub(this.loaded_columns.start)
                                         .and_then(|c| r.get(c))
                                 })
-                                .cloned()
-                                .unwrap_or_default();
+                        {
+                            this.selected_text.clone_from(value);
                         }
                     }
                     Err(error) => {
@@ -481,4 +519,27 @@ fn grid_cell(text: impl Into<SharedString>, width: f32, border: Hsla) -> Div {
         .border_color(border)
         .truncate()
         .child(preview)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::row_window;
+
+    #[test]
+    fn prefetches_before_the_visible_rows_leave_the_cache() {
+        let initial = row_window(0..20, 0..0, 2224).unwrap();
+        assert_eq!(initial, 0..84);
+        assert_eq!(row_window(52..72, initial.clone(), 2224), None);
+        let next = row_window(53..73, initial, 2224).unwrap();
+        assert_eq!(next, 21..137);
+        assert_eq!(row_window(64..84, next, 2224), None);
+    }
+
+    #[test]
+    fn stops_prefetching_when_the_cache_reaches_the_end() {
+        let last = row_window(2204..2224, 2100..2184, 2224).unwrap();
+        assert_eq!(last, 2172..2224);
+        assert_eq!(row_window(2204..2224, last, 2224), None);
+        assert_eq!(row_window(0..0, 0..0, 0), None);
+    }
 }
