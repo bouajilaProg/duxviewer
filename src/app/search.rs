@@ -163,10 +163,15 @@ impl Viewer {
         cx.notify();
     }
 
-    pub(super) fn search_controls(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn search_controls(
+        &self,
+        toolbar_width: Pixels,
+        cx: &mut Context<Self>,
+    ) -> (Pixels, AnyElement) {
         let count = self.search.hits.len();
         let has_query = !self.search.query.read(cx).value().is_empty();
-        let compact = window.viewport_size().width < px(900.);
+        let compact = toolbar_width < px(900.);
+        let tight = toolbar_width < super::TIGHT_DOCUMENT_TOOLBAR_WIDTH;
         let match_tooltip = |id, action: &str| {
             shortcuts::label_for(&self.preferences.shortcuts, id)
                 .map_or_else(|| action.to_owned(), |key| format!("{action} ({key})"))
@@ -199,7 +204,13 @@ impl Viewer {
                     div()
                         .id("find-status")
                         .flex_none()
-                        .max_w(px(if compact { 72. } else { 88. }))
+                        .max_w(px(if tight {
+                            56.
+                        } else if compact {
+                            72.
+                        } else {
+                            88.
+                        }))
                         .truncate()
                         .px_1()
                         .text_size(px(11.))
@@ -245,15 +256,16 @@ impl Viewer {
                         .on_click(cx.listener(|this, _, window, cx| this.clear_search(window, cx))),
                 )
             });
-        let width = match (compact, has_query) {
+        let width = px(match (compact, has_query) {
+            (_, true) if tight => 156.,
             (true, true) => 174.,
             (true, false) => 136.,
             (false, true) => 212.,
             (false, false) => 176.,
-        };
-        Input::new(&self.search.query)
+        });
+        let input = Input::new(&self.search.query)
             .small()
-            .w(px(width))
+            .w(width)
             .h(px(28.))
             .prefix(
                 Icon::empty()
@@ -262,7 +274,8 @@ impl Viewer {
                     .text_color(theme.muted_foreground),
             )
             .suffix(suffix)
-            .into_any_element()
+            .into_any_element();
+        (width, input)
     }
     pub fn start_search(&mut self, cx: &mut Context<Self>) {
         let query = self.search.query.read(cx).value().to_lowercase();

@@ -33,6 +33,7 @@ use theme::{BUNDLED_THEMES, BundledTheme};
 struct Assets;
 struct DocumentNotice;
 const MIN_DOCUMENT_TOOLBAR_WIDTH: Pixels = px(640.);
+const TIGHT_DOCUMENT_TOOLBAR_WIDTH: Pixels = px(700.);
 const APP_ASSETS: &[(&str, &[u8])] = &[
     ("duck.svg", include_bytes!("../../assets/duck.svg")),
     (
@@ -368,6 +369,7 @@ impl Viewer {
     }
     fn page_and_zoom_controls(
         &mut self,
+        toolbar_width: Pixels,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -384,21 +386,24 @@ impl Viewer {
             2 => "Fit page".to_owned(),
             _ => format!("{:.0}%", self.zoom * 100.),
         };
-        let reader_width = self.reader_pane_width(window);
-        let toolbar_width = if reader_width < MIN_DOCUMENT_TOOLBAR_WIDTH {
-            window.viewport_size().width
-        } else {
-            reader_width
-        };
         let compact = toolbar_width < px(900.);
+        let tight = toolbar_width < TIGHT_DOCUMENT_TOOLBAR_WIDTH;
+        let icon_size = px(if tight { 24. } else { 28. });
 
         div()
             .flex()
             .items_center()
             .flex_none()
-            .gap(px(if compact { 3. } else { 6. }))
+            .gap(px(if tight {
+                2.
+            } else if compact {
+                3.
+            } else {
+                6.
+            }))
             .child(
                 toolbar_icon_button("previous-page", "icons/arrow-left.svg", "Previous page")
+                    .size(icon_size)
                     .disabled(self.page == 0)
                     .on_click(cx.listener(|this, _, _, cx| this.move_page(-1, cx))),
             )
@@ -425,6 +430,7 @@ impl Viewer {
             )
             .child(
                 toolbar_icon_button("next-page", "icons/arrow-right.svg", "Next page")
+                    .size(icon_size)
                     .disabled(self.page + 1 >= self.pages.len())
                     .on_click(cx.listener(|this, _, _, cx| this.move_page(1, cx))),
             )
@@ -433,7 +439,7 @@ impl Viewer {
                 Button::new("zoom-out")
                     .ghost()
                     .small()
-                    .w(px(28.))
+                    .w(icon_size)
                     .px_0()
                     .label("−")
                     .tooltip("Zoom out")
@@ -466,7 +472,7 @@ impl Viewer {
                 Button::new("zoom-in")
                     .ghost()
                     .small()
-                    .w(px(28.))
+                    .w(icon_size)
                     .px_0()
                     .label("+")
                     .tooltip("Zoom in")
@@ -474,11 +480,13 @@ impl Viewer {
             )
             .child(
                 toolbar_icon_button("fit-width", "icons/fit-width.svg", "Fit width")
+                    .size(icon_size)
                     .selected(self.fit == 1)
                     .on_click(cx.listener(|this, _, _, cx| this.set_fit(1, cx))),
             )
             .child(
                 toolbar_icon_button("fit-page", "icons/fit-page.svg", "Fit page")
+                    .size(icon_size)
                     .selected(self.fit == 2)
                     .on_click(cx.listener(|this, _, _, cx| this.set_fit(2, cx))),
             )
@@ -704,7 +712,8 @@ impl Viewer {
 }
 impl Render for Viewer {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let toolbar_above_sidebar = self.reader_pane_width(window) < MIN_DOCUMENT_TOOLBAR_WIDTH;
+        let reader_width = self.reader_pane_width(window);
+        let toolbar_above_drawer = reader_width < MIN_DOCUMENT_TOOLBAR_WIDTH;
         let content = div()
             .size_full()
             .bg(cx.theme().background)
@@ -823,9 +832,6 @@ impl Render for Viewer {
                     .flex()
                     .flex_col()
                     .child(self.menu_bar(cx))
-                    .when(self.current.is_some() && toolbar_above_sidebar, |content| {
-                        content.child(self.toolbar(window, cx))
-                    })
                     .child(
                         div()
                             .flex()
@@ -833,7 +839,6 @@ impl Render for Viewer {
                             .min_h_0()
                             .overflow_hidden()
                             .child(self.files_rail(cx))
-                            .children(self.files_drawer(window, cx))
                             .child(
                                 div()
                                     .flex()
@@ -843,17 +848,49 @@ impl Render for Viewer {
                                     .min_h_0()
                                     .overflow_hidden()
                                     .when(
-                                        self.current.is_some() && !toolbar_above_sidebar,
-                                        |viewer| viewer.child(self.toolbar(window, cx)),
+                                        self.current.is_some() && toolbar_above_drawer,
+                                        |content| {
+                                            let width =
+                                                window.viewport_size().width - files::RAIL_WIDTH;
+                                            content.child(self.toolbar(width, window, cx))
+                                        },
                                     )
                                     .child(
                                         div()
+                                            .flex()
                                             .flex_1()
                                             .min_h_0()
-                                            .min_w_0()
-                                            .w_full()
                                             .overflow_hidden()
-                                            .child(self.viewer_body(window, cx)),
+                                            .children(self.files_drawer(window, cx))
+                                            .child(
+                                                div()
+                                                    .flex()
+                                                    .flex_col()
+                                                    .flex_1()
+                                                    .min_w_0()
+                                                    .min_h_0()
+                                                    .overflow_hidden()
+                                                    .when(
+                                                        self.current.is_some()
+                                                            && !toolbar_above_drawer,
+                                                        |reader| {
+                                                            reader.child(self.toolbar(
+                                                                reader_width,
+                                                                window,
+                                                                cx,
+                                                            ))
+                                                        },
+                                                    )
+                                                    .child(
+                                                        div()
+                                                            .flex_1()
+                                                            .min_h_0()
+                                                            .min_w_0()
+                                                            .w_full()
+                                                            .overflow_hidden()
+                                                            .child(self.viewer_body(window, cx)),
+                                                    ),
+                                            ),
                                     ),
                             ),
                     ),
@@ -1252,7 +1289,12 @@ impl Viewer {
         bar.into_any_element()
     }
 
-    fn toolbar(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+    fn toolbar(
+        &mut self,
+        width: Pixels,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let previous_file = self.file_neighbor(-1).is_some();
         let next_file = self.file_neighbor(1).is_some();
         let filename = self
@@ -1263,14 +1305,15 @@ impl Viewer {
             .unwrap_or_else(|| "DuxViewer".into());
         let has_pages = !self.pages.is_empty();
         let show_search = self.has_searchable_document();
+        let tight = width < TIGHT_DOCUMENT_TOOLBAR_WIDTH;
 
         div()
             .flex()
             .flex_none()
             .items_center()
             .h(px(41.))
-            .gap_2()
-            .px_4()
+            .gap(px(if tight { 4. } else { 8. }))
+            .px(px(if tight { 8. } else { 16. }))
             .bg(cx.theme().background)
             .border_b_1()
             .border_color(cx.theme().border)
@@ -1278,19 +1321,11 @@ impl Viewer {
                 div()
                     .flex_1()
                     .min_w_0()
-                    .when(show_search, |files| files.min_w(px(132.)))
+                    .when(show_search, |files| {
+                        files.min_w(px(if tight { 110. } else { 132. }))
+                    })
                     .flex()
                     .items_center()
-                    .gap_1()
-                    .child(
-                        Button::new("open")
-                            .ghost()
-                            .small()
-                            .compact()
-                            .label("Open")
-                            .on_click(cx.listener(|this, _, _, cx| this.open_dialog(cx))),
-                    )
-                    .child(div().flex_none().w(px(1.)).h(px(18.)).bg(cx.theme().border))
                     .child(
                         div()
                             .min_w_0()
@@ -1334,20 +1369,17 @@ impl Viewer {
                     ),
             )
             .when(has_pages, |toolbar| {
-                toolbar.child(self.page_and_zoom_controls(window, cx))
+                toolbar.child(self.page_and_zoom_controls(width, window, cx))
             })
             .when(show_search, |toolbar| {
+                let (search_width, search) = self.search_controls(width, cx);
                 toolbar.child(
                     div()
                         .flex_1()
-                        .min_w(px(if self.search.query.read(cx).value().is_empty() {
-                            136.
-                        } else {
-                            174.
-                        }))
+                        .min_w(search_width)
                         .flex()
                         .justify_end()
-                        .child(self.search_controls(window, cx)),
+                        .child(search),
                 )
             })
             .into_any_element()

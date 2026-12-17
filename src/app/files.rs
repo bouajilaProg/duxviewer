@@ -13,7 +13,7 @@ use std::{
 
 const FOLDER_ICON: &str = "icons/folder.svg";
 const ROW_HEIGHT: Pixels = px(30.);
-const RAIL_WIDTH: Pixels = px(48.);
+pub(super) const RAIL_WIDTH: Pixels = px(48.);
 const DIVIDER_WIDTH: Pixels = px(6.);
 const MIN_FILES_WIDTH: Pixels = px(200.);
 const MAX_FILES_WIDTH: Pixels = px(560.);
