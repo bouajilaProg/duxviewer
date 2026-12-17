@@ -7,8 +7,92 @@ use gpui_component::{
     ActiveTheme, Disableable, Sizable,
     button::{Button, ButtonVariants},
     input::Input,
+    scroll::{Scrollbar, ScrollbarHandle, ScrollbarShow},
 };
-use std::ops::Range;
+use std::{cell::Cell as StateCell, ops::Range, rc::Rc};
+
+const COLUMN_WIDTH: Pixels = px(160.);
+const ROW_GUTTER_WIDTH: Pixels = px(64.);
+const SCROLLBAR_HEIGHT: Pixels = px(16.);
+
+#[derive(Clone, Default)]
+pub(crate) struct SpreadsheetScroll {
+    x: Rc<StateCell<Pixels>>,
+    content_width: Pixels,
+    viewport_width: Pixels,
+}
+
+impl SpreadsheetScroll {
+    fn layout(&mut self, columns: usize, viewport_width: Pixels) {
+        self.content_width = COLUMN_WIDTH * columns as f32;
+        self.viewport_width = viewport_width.max(px(1.));
+        self.set_offset(self.offset());
+    }
+
+    pub(crate) fn first_column(&self) -> usize {
+        (-self.x.get() / COLUMN_WIDTH).floor() as usize
+    }
+
+    pub(crate) fn jump_to_column(&self, column: usize) {
+        // Document history can be restored before the viewport has been laid out.
+        self.x.set(-COLUMN_WIDTH * column as f32);
+    }
+
+    fn reveal_column(&self, column: usize) {
+        let left = COLUMN_WIDTH * column as f32;
+        let right = left + COLUMN_WIDTH.min(self.viewport_width);
+        let start = -self.x.get();
+        self.set_offset(point(
+            -start.clamp(right - self.viewport_width, left),
+            px(0.),
+        ));
+    }
+
+    fn visible_columns(&self, total: usize) -> Range<usize> {
+        let end = ((self.viewport_width - self.x.get()) / COLUMN_WIDTH).ceil() as usize;
+        self.first_column()..end.min(total)
+    }
+
+    fn scroll_by(&self, delta: Pixels) -> bool {
+        let old = self.offset();
+        self.set_offset(point(old.x + delta, px(0.)));
+        self.offset() != old
+    }
+}
+
+impl ScrollbarHandle for SpreadsheetScroll {
+    fn offset(&self) -> Point<Pixels> {
+        point(self.x.get(), px(0.))
+    }
+
+    fn set_offset(&self, offset: Point<Pixels>) {
+        let min_x = (self.viewport_width - self.content_width).min(px(0.));
+        self.x.set(offset.x.clamp(min_x, px(0.)));
+    }
+
+    fn content_size(&self) -> Size<Pixels> {
+        size(self.content_width, px(0.))
+    }
+}
+
+fn horizontal_wheel_delta(delta: Point<Pixels>, shift: bool) -> Option<Pixels> {
+    let x = if shift && delta.x == px(0.) {
+        delta.y
+    } else if shift || delta.x.abs() > delta.y.abs() {
+        delta.x
+    } else {
+        return None;
+    };
+    (x != px(0.) && f32::from(x).is_finite()).then_some(x)
+}
+
+fn column_strip(inset: Pixels, cells: impl IntoIterator<Item = impl IntoElement>) -> Div {
+    div()
+        .flex_1()
+        .min_w_0()
+        .overflow_hidden()
+        .child(div().flex().relative().left(-inset).children(cells))
+}
 
 struct SpreadsheetViewport(WeakEntity<Viewer>);
 
@@ -55,11 +139,14 @@ impl Viewer {
                 .child("No worksheets to display.")
                 .into_any_element();
         };
-        // Reserve the row-number gutter outside the data viewport.
-        let visible_columns = ((f32::from(window.viewport_size().width) - 64.) / 160.)
-            .floor()
-            .max(1.) as usize;
-        let columns = self.column..(self.column + visible_columns).min(sheet.columns);
+        self.spreadsheet_scroll.layout(
+            sheet.columns,
+            self.reader_pane_width(window) - ROW_GUTTER_WIDTH,
+        );
+        let scroll = self.spreadsheet_scroll.clone();
+        let columns = scroll.visible_columns(sheet.columns);
+        let inset = -scroll.offset().x - COLUMN_WIDTH * columns.start as f32;
+        let page_width = COLUMN_WIDTH * (scroll.viewport_width / COLUMN_WIDTH).floor().max(1.);
         self.visible_columns = columns.clone();
         let controls = div()
             .flex()
@@ -86,9 +173,9 @@ impl Viewer {
                     .small()
                     .label("‹")
                     .tooltip("Earlier columns")
-                    .disabled(self.column == 0)
+                    .disabled(scroll.offset().x == px(0.))
                     .on_click(cx.listener(move |this, _, _, cx| {
-                        this.column = this.column.saturating_sub(visible_columns);
+                        this.spreadsheet_scroll.scroll_by(page_width);
                         cx.notify();
                     })),
             )
@@ -98,10 +185,9 @@ impl Viewer {
                     .small()
                     .label("›")
                     .tooltip("Later columns")
-                    .disabled(columns.end >= sheet.columns)
+                    .disabled(scroll.viewport_width - scroll.offset().x >= scroll.content_width)
                     .on_click(cx.listener(move |this, _, _, cx| {
-                        this.column =
-                            (this.column + visible_columns).min(sheet.columns.saturating_sub(1));
+                        this.spreadsheet_scroll.scroll_by(-page_width);
                         cx.notify();
                     })),
             )
@@ -178,12 +264,12 @@ impl Viewer {
             .h(px(30.))
             .flex_none()
             .bg(cx.theme().muted)
-            .child(grid_cell("", 64., cx.theme().border))
-            .children(
+            .child(grid_cell("", ROW_GUTTER_WIDTH, cx.theme().border))
+            .child(column_strip(
+                inset,
                 columns
-                    .clone()
-                    .map(|column| grid_cell(column_label(column), 160., cx.theme().border)),
-            );
+                    .map(|column| grid_cell(column_label(column), COLUMN_WIDTH, cx.theme().border)),
+            ));
         let rows = sheet.rows;
         let tabs = div()
             .flex()
@@ -224,39 +310,143 @@ impl Viewer {
                         }))
                 },
             ));
-        div().size_full().min_h_0().overflow_hidden().flex().flex_col().child(controls).when(self.format == Some(crate::core::document::Format::Csv) && self.sheet_options_visible, |d| d.child(delimiters)).child(selection).child(header)
-            .child(if rows == 0 || sheet.columns == 0 { div().p_8().child("This sheet is empty.").into_any_element() } else {
-                let grid = uniform_list("grid", rows, cx.processor(|this, range: Range<usize>, _, cx| {
-                    range.map(|row| {
-                        let data = if this.loaded_columns == this.visible_columns { row.checked_sub(this.grid_start).and_then(|offset| this.grid_rows.get(offset)) } else { None };
-                        div().id(("row", row)).flex().h(px(30.)).bg(if row % 2 == 0 { cx.theme().background } else { cx.theme().muted })
-                            .child(grid_cell((row + 1).to_string(), 64., cx.theme().border))
-                            .children(this.visible_columns.clone().enumerate().map(|(offset, column)| {
-                                let cell = Cell { row, column }; let value = data.and_then(|r| r.get(offset)).cloned().unwrap_or_default();
-                                grid_cell(value.clone(), 160., cx.theme().border).id(SharedString::from(format!("cell-{row}-{column}"))).cursor_pointer()
-                                    .when(this.search.hits.iter().any(|hit| hit.cell == Some(cell)), |d| d.bg(cx.theme().warning).text_color(cx.theme().warning_foreground))
-                                    .when(this.is_selected(cell), |d| d.bg(cx.theme().primary).text_color(cx.theme().primary_foreground))
-                                    .hover(|d| d.border_color(cx.theme().ring))
-                                    .on_mouse_down(MouseButton::Left, cx.listener(move |this, event: &MouseDownEvent, window, cx| {
-                                        this.select_cell(cell, event.modifiers.shift); this.selected_text = value.clone(); this.focus.focus(window); cx.notify();
-                                    }))
-                            }))
-                    }).collect()
-                }))
-                    // GPUI also calls the row renderer for its row-zero sizing probe.
-                    // Only the viewport callback should trigger data loading.
-                    .with_decoration(SpreadsheetViewport(cx.weak_entity()))
-                    .track_scroll(self.grid_scroll.clone())
-                    .flex_1();
-                div()
-                    .flex_1()
-                    .min_h_0()
-                    .child(self.selection_context_menu(
-                        div().size_full().flex().flex_col().child(grid),
-                        self.selection.is_some(),
-                    ))
-                    .into_any_element()
-            }).child(tabs).into_any_element()
+        let grid = uniform_list(
+            "grid",
+            rows,
+            cx.processor(move |this, range: Range<usize>, _, cx| {
+                range
+                    .map(|row| {
+                        let data = row
+                            .checked_sub(this.grid_start)
+                            .and_then(|offset| this.grid_rows.get(offset));
+                        let cells = this.visible_columns.clone().map(|column| {
+                            let cell = Cell { row, column };
+                            let value = column
+                                .checked_sub(this.loaded_columns.start)
+                                .and_then(|offset| data.and_then(|row| row.get(offset)))
+                                .cloned()
+                                .unwrap_or_default();
+                            grid_cell(value.clone(), COLUMN_WIDTH, cx.theme().border)
+                                .id(SharedString::from(format!("cell-{row}-{column}")))
+                                .cursor_pointer()
+                                .when(
+                                    this.search.hits.iter().any(|hit| hit.cell == Some(cell)),
+                                    |d| {
+                                        d.bg(cx.theme().warning)
+                                            .text_color(cx.theme().warning_foreground)
+                                    },
+                                )
+                                .when(this.is_selected(cell), |d| {
+                                    d.bg(cx.theme().primary)
+                                        .text_color(cx.theme().primary_foreground)
+                                })
+                                .hover(|d| d.border_color(cx.theme().ring))
+                                .on_mouse_down(
+                                    MouseButton::Left,
+                                    cx.listener(move |this, event: &MouseDownEvent, window, cx| {
+                                        this.select_cell(cell, event.modifiers.shift);
+                                        this.selected_text = value.clone();
+                                        this.focus.focus(window);
+                                        cx.notify();
+                                    }),
+                                )
+                        });
+                        div()
+                            .id(("row", row))
+                            .flex()
+                            .h(px(30.))
+                            .bg(if row % 2 == 0 {
+                                cx.theme().background
+                            } else {
+                                cx.theme().muted
+                            })
+                            .child(grid_cell(
+                                (row + 1).to_string(),
+                                ROW_GUTTER_WIDTH,
+                                cx.theme().border,
+                            ))
+                            .child(column_strip(inset, cells))
+                    })
+                    .collect()
+            }),
+        )
+        // The row renderer is also called for the sizing probe.
+        .with_decoration(SpreadsheetViewport(cx.weak_entity()))
+        .track_scroll(self.grid_scroll.clone())
+        .flex_1();
+
+        let viewer = cx.weak_entity();
+        // Handle horizontal gestures before the row list can consume the wheel event.
+        let wheel_input = canvas(
+            |bounds, window, _| window.insert_hitbox(bounds, HitboxBehavior::Normal),
+            move |_, hitbox, window, _| {
+                window.on_mouse_event(move |event: &ScrollWheelEvent, phase, window, cx| {
+                    if phase != DispatchPhase::Capture || !hitbox.should_handle_scroll(window) {
+                        return;
+                    }
+                    let delta = event.delta.pixel_delta(px(48.));
+                    if let Some(x) = horizontal_wheel_delta(delta, event.modifiers.shift) {
+                        let _ = viewer.update(cx, |this, cx| {
+                            if this.spreadsheet_scroll.scroll_by(x) {
+                                cx.notify();
+                            }
+                        });
+                        cx.stop_propagation();
+                    }
+                });
+            },
+        )
+        .absolute()
+        .inset_0()
+        .size_full();
+        let body = if rows == 0 || sheet.columns == 0 {
+            div()
+                .flex_1()
+                .child(header)
+                .child(div().p_8().child("This sheet is empty."))
+        } else {
+            div()
+                .relative()
+                .flex()
+                .flex_col()
+                .flex_1()
+                .min_h_0()
+                .child(header)
+                .child(div().flex_1().min_h_0().child(self.selection_context_menu(
+                    div().size_full().flex().flex_col().child(grid),
+                    self.selection.is_some(),
+                )))
+                .when(scroll.content_width > scroll.viewport_width, |body| {
+                    body.child(
+                        div()
+                            .relative()
+                            .ml(ROW_GUTTER_WIDTH)
+                            .h(SCROLLBAR_HEIGHT)
+                            .flex_none()
+                            .child(
+                                Scrollbar::horizontal(&scroll)
+                                    .scrollbar_show(ScrollbarShow::Always),
+                            ),
+                    )
+                })
+                .child(wheel_input)
+        };
+        div()
+            .size_full()
+            .min_h_0()
+            .overflow_hidden()
+            .flex()
+            .flex_col()
+            .child(controls)
+            .when(
+                self.format == Some(crate::core::document::Format::Csv)
+                    && self.sheet_options_visible,
+                |d| d.child(delimiters),
+            )
+            .child(selection)
+            .child(body)
+            .child(tabs)
+            .into_any_element()
     }
     pub fn switch_sheet(&mut self, index: usize, cx: &mut Context<Self>) {
         if index == self.active_sheet {
@@ -293,7 +483,7 @@ impl Viewer {
                         this.sheets = sheets;
                         this.active_sheet = active;
                         this.row = 0;
-                        this.column = 0;
+                        this.spreadsheet_scroll = SpreadsheetScroll::default();
                         this.grid_scroll = UniformListScrollHandle::new();
                     }
                     Err(error) => this.show_notice(format!("Cannot open sheet: {error:#}"), cx),
@@ -314,7 +504,7 @@ impl Viewer {
                     .is_some_and(|s| cell.row < s.rows && cell.column < s.columns) =>
             {
                 self.row = cell.row;
-                self.column = cell.column;
+                self.spreadsheet_scroll.jump_to_column(cell.column);
                 self.grid_scroll
                     .scroll_to_item(cell.row, ScrollStrategy::Center);
                 self.select_cell(cell, false);
@@ -329,7 +519,9 @@ impl Viewer {
         if self.grid_error.is_some() || self.grid_pending {
             return;
         }
-        let cached = if self.loaded_columns == columns {
+        let cached = if self.loaded_columns.start <= columns.start
+            && self.loaded_columns.end >= columns.end
+        {
             self.grid_start..self.grid_start + self.grid_rows.len()
         } else {
             0..0
@@ -342,6 +534,12 @@ impl Viewer {
         };
         let generation = self.generation;
         let active = self.active_sheet;
+        // Keep nearby cells loaded as a trackpad gesture crosses column boundaries.
+        let columns = columns.start.saturating_sub(4)
+            ..columns
+                .end
+                .saturating_add(4)
+                .min(self.sheets[active].columns);
         self.grid_pending = true;
         let start = rows.start;
         let request_columns = columns.clone();
@@ -443,9 +641,7 @@ impl Viewer {
                 .saturating_add_signed(column_delta)
                 .min(sheet.columns - 1),
         };
-        if !self.visible_columns.contains(&cell.column) {
-            self.column = cell.column;
-        }
+        self.spreadsheet_scroll.reveal_column(cell.column);
         if cell.row < self.row || cell.row > self.row + 12 {
             self.grid_scroll
                 .scroll_to_item(cell.row, ScrollStrategy::Center);
@@ -505,11 +701,11 @@ impl Viewer {
     }
 }
 
-fn grid_cell(text: impl Into<SharedString>, width: f32, border: Hsla) -> Div {
+fn grid_cell(text: impl Into<SharedString>, width: Pixels, border: Hsla) -> Div {
     let text = text.into();
     let preview: String = text.chars().take(256).collect();
     div()
-        .w(px(width))
+        .w(width)
         .h(px(30.))
         .flex_none()
         .px_2()
@@ -523,7 +719,54 @@ fn grid_cell(text: impl Into<SharedString>, width: f32, border: Hsla) -> Div {
 
 #[cfg(test)]
 mod tests {
-    use super::row_window;
+    use super::{SpreadsheetScroll, horizontal_wheel_delta, row_window};
+    use gpui::{point, px};
+    use gpui_component::scroll::ScrollbarHandle;
+
+    #[test]
+    fn routes_shift_wheel_and_horizontal_trackpad_input() {
+        assert_eq!(horizontal_wheel_delta(point(px(0.), px(-48.)), false), None);
+        assert_eq!(
+            horizontal_wheel_delta(point(px(0.), px(-48.)), true),
+            Some(px(-48.))
+        );
+        assert_eq!(
+            horizontal_wheel_delta(point(px(-5.), px(2.)), false),
+            Some(px(-5.))
+        );
+        assert_eq!(
+            horizontal_wheel_delta(point(px(-5.), px(2.)), true),
+            Some(px(-5.))
+        );
+    }
+
+    #[test]
+    fn scrolls_partial_columns_and_clamps_to_the_sheet_edges() {
+        let mut scroll = SpreadsheetScroll::default();
+        scroll.layout(10, px(360.));
+        assert_eq!(scroll.visible_columns(10), 0..3);
+        assert!(scroll.scroll_by(px(-5.)));
+        assert_eq!(scroll.offset().x, px(-5.));
+        assert_eq!(scroll.visible_columns(10), 0..3);
+
+        scroll.set_offset(point(px(-2000.), px(0.)));
+        assert_eq!(scroll.offset().x, px(-1240.));
+        assert_eq!(scroll.visible_columns(10), 7..10);
+        assert!(!scroll.scroll_by(px(-48.)));
+        assert!(scroll.scroll_by(px(2000.)));
+        assert_eq!(scroll.offset().x, px(0.));
+    }
+
+    #[test]
+    fn reveals_a_partially_visible_column_and_handles_a_sheet_that_fits() {
+        let mut scroll = SpreadsheetScroll::default();
+        scroll.layout(4, px(360.));
+        scroll.reveal_column(2);
+        assert_eq!(scroll.offset().x, px(-120.));
+        scroll.layout(4, px(640.));
+        assert_eq!(scroll.offset().x, px(0.));
+        assert!(!scroll.scroll_by(px(-48.)));
+    }
 
     #[test]
     fn prefetches_before_the_visible_rows_leave_the_cache() {

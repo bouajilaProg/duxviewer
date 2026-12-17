@@ -448,7 +448,7 @@ impl Viewer {
             });
         }
         if let Some(cell) = hit.cell {
-            self.column = cell.column;
+            self.spreadsheet_scroll.jump_to_column(cell.column);
             self.row = cell.row;
             self.grid_scroll
                 .scroll_to_item(cell.row, ScrollStrategy::Center);

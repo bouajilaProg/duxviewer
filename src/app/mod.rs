@@ -6,6 +6,7 @@ use crate::core::services::{
     paths::AppPaths,
 };
 use crate::pages::document::DocumentScroll;
+use crate::pages::spreadsheet::SpreadsheetScroll;
 use gpui::{prelude::*, *};
 use gpui_component::input::{Input, InputState};
 use gpui_component::menu::{ContextMenuExt, DropdownMenu, PopupMenuItem};
@@ -196,7 +197,7 @@ pub struct Viewer {
     pub cell_input: Entity<InputState>,
     pub active_sheet: usize,
     pub row: usize,
-    pub column: usize,
+    pub(crate) spreadsheet_scroll: SpreadsheetScroll,
     pub grid_rows: Vec<crate::core::document::Row>,
     pub grid_start: usize,
     pub visible_columns: std::ops::Range<usize>,
@@ -260,7 +261,7 @@ impl Viewer {
             cell_input: cx.new(|cx| InputState::new(window, cx).placeholder("A1")),
             active_sheet: 0,
             row: 0,
-            column: 0,
+            spreadsheet_scroll: SpreadsheetScroll::default(),
             grid_rows: Vec::new(),
             grid_start: 0,
             visible_columns: 0..0,
@@ -636,7 +637,7 @@ impl Viewer {
                         this.pending.clear();
                         this.render_errors.clear();
                         this.active_sheet = 0;
-                        this.column = 0;
+                        this.spreadsheet_scroll = SpreadsheetScroll::default();
                         this.row = 0;
                         this.grid_rows.clear();
                         this.grid_pending = false;
@@ -686,7 +687,8 @@ impl Viewer {
                             this.fit = saved.fit.min(2);
                             if let Some(sheet) = this.sheets.get(this.active_sheet) {
                                 this.row = saved.row.min(sheet.rows.saturating_sub(1));
-                                this.column = saved.column.min(sheet.columns.saturating_sub(1));
+                                this.spreadsheet_scroll
+                                    .jump_to_column(saved.column.min(sheet.columns.saturating_sub(1)));
                                 this.grid_scroll
                                     .scroll_to_item(this.row, ScrollStrategy::Top);
                             }
@@ -1037,7 +1039,7 @@ impl Viewer {
                 page: self.page,
                 sheet: self.active_sheet,
                 row: self.row,
-                column: self.column,
+                column: self.spreadsheet_scroll.first_column(),
                 zoom: self.zoom,
                 fit: self.fit,
             };
