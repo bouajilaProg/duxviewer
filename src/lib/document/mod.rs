@@ -48,9 +48,15 @@ pub struct PagePixels {
     pub links: Vec<PageLink>,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone)]
+pub enum PageLinkTarget {
+    Page(usize),
+    Uri(String),
+}
+
+#[derive(Clone)]
 pub struct PageLink {
-    pub target: usize,
+    pub target: PageLinkTarget,
     // The clickable bounds as fractions of the rendered bitmap, from its top left.
     pub left: f32,
     pub top: f32,

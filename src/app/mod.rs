@@ -187,7 +187,9 @@ pub struct Viewer {
     pub zoom: f32,
     pub(crate) images:
         crate::core::cache::ByteCache<(u64, usize, u32), crate::pages::document::RenderedPage>,
+    #[cfg(feature = "flag")]
     pub(crate) linked_page_preview: Option<usize>,
+    pub(crate) hovered_page_link: Option<crate::pages::document::HoveredPageLink>,
     pub pending: std::collections::HashSet<(u64, usize, u32)>,
     pub render_errors: std::collections::HashMap<(u64, usize, u32), String>,
     pub page_list: ListState,
@@ -252,7 +254,9 @@ impl Viewer {
             page: 0,
             zoom: 1.0,
             images: crate::core::cache::ByteCache::new(96 * 1024 * 1024),
+            #[cfg(feature = "flag")]
             linked_page_preview: None,
+            hovered_page_link: None,
             pending: Default::default(),
             render_errors: Default::default(),
             page_list: ListState::new(0, ListAlignment::Top, px(300.)),
@@ -506,7 +510,10 @@ impl Viewer {
     }
     pub(crate) fn home(&mut self, cx: &mut Context<Self>) {
         self.text_reader = None;
-        self.linked_page_preview = None;
+        #[cfg(feature = "flag")]
+        {
+            self.linked_page_preview = None;
+        }
         self.clear_document_selection();
         self.save_position();
         self.search.cancel();
@@ -631,7 +638,10 @@ impl Viewer {
                 this.loading = false;
                 match result {
                     Ok((document, path, files, saved, revision, text_reader)) => {
-                        this.linked_page_preview = None;
+                        #[cfg(feature = "flag")]
+                        {
+                            this.linked_page_preview = None;
+                        }
                         this.clear_document_selection();
                         this.search.cancel();
                         this.generation += 1;
@@ -798,6 +808,7 @@ impl Render for Viewer {
                 cx.notify();
             }))
             .on_action(cx.listener(|this, _: &Dismiss, window, cx| {
+                #[cfg(feature = "flag")]
                 if this.linked_page_preview.take().is_some() {
                     cx.notify();
                     return;

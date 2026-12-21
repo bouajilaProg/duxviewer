@@ -24,11 +24,22 @@ fn settings_body_height(viewport_height: Pixels) -> Pixels {
         .max(px(180.))
 }
 
-#[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub(super) struct Preferences {
     pub(super) shortcuts: Overrides,
     pub(super) history: HistoryPreferences,
+    pub(super) show_link_destinations: bool,
+}
+
+impl Default for Preferences {
+    fn default() -> Self {
+        Self {
+            shortcuts: Overrides::default(),
+            history: HistoryPreferences::default(),
+            show_link_destinations: true,
+        }
+    }
 }
 
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -121,9 +132,16 @@ impl Preferences {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum SettingsPage {
+    Shortcuts,
+    History,
+    Reading,
+}
+
 struct SettingsEditor {
     draft: Preferences,
-    show_history: bool,
+    page: SettingsPage,
     recording: Option<&'static Shortcut>,
     error: Option<String>,
     focus_guard: Option<Subscription>,
@@ -131,6 +149,31 @@ struct SettingsEditor {
 }
 
 impl SettingsEditor {
+    fn reading_panel(&self, cx: &mut Context<Self>) -> AnyElement {
+        div()
+            .flex_1()
+            .min_w_0()
+            .px_6()
+            .py_4()
+            .flex()
+            .flex_col()
+            .gap_3()
+            .child(div().text_size(px(20.)).font_semibold().child("Reading"))
+            .child(
+                Checkbox::new("show-link-destinations")
+                    .label("Show PDF link destinations on hover")
+                    .checked(self.draft.show_link_destinations)
+                    .on_click(cx.listener(|editor, checked: &bool, _, cx| {
+                        editor.draft.show_link_destinations = *checked;
+                        cx.notify();
+                    })),
+            )
+            .when_some(self.error.clone(), |panel, error| {
+                panel.child(div().text_sm().text_color(cx.theme().danger).child(error))
+            })
+            .into_any_element()
+    }
+
     fn history_panel(&self, cx: &mut Context<Self>) -> AnyElement {
         let history = &self.draft.history;
         let theme = cx.theme();
@@ -336,21 +379,26 @@ impl Render for SettingsEditor {
                     .flex()
                     .flex_col()
                     .gap_1()
-                    .children([(false, "Shortcuts"), (true, "History & privacy")].map(|(show_history, label)| {
+                    .children([
+                        (SettingsPage::Shortcuts, "Shortcuts"),
+                        (SettingsPage::History, "History & privacy"),
+                        (SettingsPage::Reading, "Reading"),
+                    ].map(|(page, label)| {
                         Button::new(label).ghost().w_full().justify_start()
-                            .when(self.show_history == show_history, |button| button.bg(theme.accent))
+                            .when(self.page == page, |button| button.bg(theme.accent))
                             .label(label)
                             .on_click(cx.listener(move |editor, _, _, cx| {
-                                editor.show_history = show_history;
+                                editor.page = page;
                                 editor.recording = None;
                                 editor.error = None;
                                 cx.notify();
                             }))
                     })),
             )
-            .child(if self.show_history {
-                self.history_panel(cx)
-            } else {
+            .child(match self.page {
+                SettingsPage::History => self.history_panel(cx),
+                SettingsPage::Reading => self.reading_panel(cx),
+                SettingsPage::Shortcuts => {
                 div()
                     .flex()
                     .flex_col()
@@ -405,11 +453,16 @@ impl Render for SettingsEditor {
                             .overflow_y_scrollbar(),
                     )
                     .into_any_element()
+                }
             })
     }
 }
 
 impl Viewer {
+    pub(crate) fn show_link_destinations(&self) -> bool {
+        self.preferences.show_link_destinations
+    }
+
     pub(super) fn open_settings(&self, window: &mut Window, cx: &mut Context<Self>) {
         if window.has_active_dialog(cx) {
             return;
@@ -418,7 +471,7 @@ impl Viewer {
         let viewer = cx.entity().downgrade();
         let editor = cx.new(|_| SettingsEditor {
             draft: self.preferences.clone(),
-            show_history: false,
+            page: SettingsPage::Shortcuts,
             recording: None,
             error: None,
             keystrokes: None,
@@ -634,7 +687,7 @@ mod tests {
     }
 
     #[test]
-    fn history_preferences_round_trip_and_legacy_shortcuts_still_load() {
+    fn preferences_round_trip_and_legacy_shortcuts_still_load() {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path();
         std::fs::write(
@@ -651,10 +704,12 @@ mod tests {
             Some("ctrl-n")
         );
         assert!(preferences.history.recent_enabled);
+        assert!(preferences.show_link_destinations);
         preferences.history.private_reading = true;
         preferences.history.recent_enabled = false;
         preferences.history.clear_on_exit = true;
         preferences.history.recent_limit = 11;
+        preferences.show_link_destinations = false;
         preferences.save(path).unwrap();
         assert!(Preferences::load(path) == preferences);
     }

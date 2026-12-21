@@ -1,6 +1,6 @@
 use crate::app::Viewer;
 use crate::core::document::text::{PageText, TextPosition, TextSelection};
-use crate::core::document::{PageLink, PageSize};
+use crate::core::document::{PageLink, PageLinkTarget, PageSize};
 use gpui::{prelude::*, *};
 use gpui_component::{
     ActiveTheme,
@@ -17,6 +17,13 @@ const PAGE_LABEL_HEIGHT: Pixels = px(20.);
 pub(crate) struct RenderedPage {
     pub(crate) image: Arc<RenderImage>,
     links: Arc<[PageLink]>,
+}
+
+pub(crate) struct HoveredPageLink {
+    id: (usize, usize),
+    label: SharedString,
+    scroll_top: (usize, Pixels),
+    horizontal_offset: Pixels,
 }
 
 fn page_image_height(width: u32, size: &PageSize) -> Pixels {
@@ -159,6 +166,7 @@ impl Viewer {
         self.zoom = display_width / 720.;
         let width = (display_width as u32).max(1);
         if self.page_width != width {
+            self.hovered_page_link = None;
             let position = self.page_list.logical_scroll_top();
             let offset = if self.page_width > 0 && position.item_ix == self.page {
                 position.offset_in_item * (width as f32 / self.page_width as f32)
@@ -228,8 +236,43 @@ impl Viewer {
                     .absolute()
                     .inset_0()
                     .child(Scrollbar::new(&scrollbar).scrollbar_show(ScrollbarShow::Always)),
+            );
+        #[cfg(feature = "flag")]
+        let content = content.children(self.render_linked_page_preview(content_width, window, cx));
+        let top = self.page_list.logical_scroll_top();
+        if !self.show_link_destinations()
+            || self.hovered_page_link.as_ref().is_some_and(|hovered| {
+                hovered.scroll_top != (top.item_ix, top.offset_in_item)
+                    || hovered.horizontal_offset != self.document_scroll.horizontal.offset().x
+            })
+        {
+            self.hovered_page_link = None;
+        }
+        let content = content.when_some(self.hovered_page_link.as_ref(), |content, hovered| {
+            content.child(
+                div()
+                    .absolute()
+                    .left_3()
+                    .right_3()
+                    .bottom_3()
+                    .flex()
+                    .justify_end()
+                    .child(
+                        div()
+                            .min_w_0()
+                            .max_w_full()
+                            .px_2()
+                            .py_1()
+                            .rounded_md()
+                            .border_1()
+                            .border_color(cx.theme().border)
+                            .bg(cx.theme().background)
+                            .text_sm()
+                            .truncate()
+                            .child(hovered.label.clone()),
+                    ),
             )
-            .children(self.render_linked_page_preview(content_width, window, cx));
+        });
         let has_selection = self
             .document_selection
             .is_some_and(|selection| selection.anchor != selection.head);
@@ -237,6 +280,7 @@ impl Viewer {
             .into_any_element()
     }
 
+    #[cfg(feature = "flag")]
     fn render_linked_page_preview(
         &mut self,
         content_width: f32,
@@ -469,18 +513,60 @@ impl Viewer {
             }
         }
         if let Some(rendered) = rendered {
+            let show_destinations = self.show_link_destinations();
             for (link_index, link) in rendered.links.iter().enumerate() {
-                let target = link.target;
-                page = page.child(
-                    div()
-                        .id(("internal-link", link_index))
-                        .absolute()
-                        .left(px(link.left * width))
-                        .top(height * link.top)
-                        .w(px((link.right - link.left) * width))
-                        .h(height * (link.bottom - link.top))
-                        .cursor_pointer()
-                        .on_click(cx.listener(move |this, event: &ClickEvent, _, cx| {
+                let can_preview =
+                    cfg!(feature = "flag") && matches!(link.target, PageLinkTarget::Page(_));
+                if !show_destinations && !can_preview {
+                    continue;
+                }
+                let mut hit_area = div()
+                    .id(("pdf-link", link_index))
+                    .absolute()
+                    .left(px(link.left * width))
+                    .top(height * link.top)
+                    .w(px((link.right - link.left) * width))
+                    .h(height * (link.bottom - link.top));
+                if show_destinations {
+                    let id = (index, link_index);
+                    let label: SharedString = match &link.target {
+                        PageLinkTarget::Page(target) => format!("Page {}", target + 1).into(),
+                        PageLinkTarget::Uri(uri) => SharedString::new(uri.as_str()),
+                    };
+                    hit_area = hit_area
+                        .on_mouse_move(cx.listener(move |this, event: &MouseMoveEvent, _, cx| {
+                            if event.pressed_button.is_none()
+                                && this
+                                    .hovered_page_link
+                                    .as_ref()
+                                    .is_none_or(|hovered| hovered.id != id)
+                            {
+                                let top = this.page_list.logical_scroll_top();
+                                this.hovered_page_link = Some(HoveredPageLink {
+                                    id,
+                                    label: label.clone(),
+                                    scroll_top: (top.item_ix, top.offset_in_item),
+                                    horizontal_offset: this.document_scroll.horizontal.offset().x,
+                                });
+                                cx.notify();
+                            }
+                        }))
+                        .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
+                            if !*hovered
+                                && this
+                                    .hovered_page_link
+                                    .as_ref()
+                                    .is_some_and(|hovered| hovered.id == id)
+                            {
+                                this.hovered_page_link = None;
+                                cx.notify();
+                            }
+                        }));
+                }
+                #[cfg(feature = "flag")]
+                if let PageLinkTarget::Page(target) = link.target {
+                    hit_area = hit_area.cursor_pointer().on_click(cx.listener(
+                        move |this, event: &ClickEvent, _, cx| {
                             if let ClickEvent::Mouse(event) = event
                                 && (event.up.button != MouseButton::Left
                                     || event.down.modifiers.modified()
@@ -492,8 +578,10 @@ impl Viewer {
                             this.linked_page_preview = Some(target);
                             cx.stop_propagation();
                             cx.notify();
-                        })),
-                );
+                        },
+                    ));
+                }
+                page = page.child(hit_area);
             }
         }
         div()
@@ -525,6 +613,7 @@ impl Viewer {
     }
 
     pub fn clear_document_selection(&mut self) {
+        self.hovered_page_link = None;
         self.document_selection = None;
         self.selecting_text = false;
         self.page_text.clear();
@@ -663,7 +752,16 @@ impl Viewer {
             }
             let buffer = image::RgbaImage::from_raw(pixels.width, pixels.height, rgba)
                 .ok_or_else(|| anyhow::anyhow!("Engine returned invalid pixels"))?;
-            let bytes = buffer.len() + pixels.links.len() * std::mem::size_of::<PageLink>();
+            let bytes = buffer.len()
+                + pixels.links.len() * std::mem::size_of::<PageLink>()
+                + pixels
+                    .links
+                    .iter()
+                    .map(|link| match &link.target {
+                        PageLinkTarget::Page(_) => 0,
+                        PageLinkTarget::Uri(uri) => uri.capacity(),
+                    })
+                    .sum::<usize>();
             anyhow::Ok((
                 RenderedPage {
                     image: Arc::new(RenderImage::new(vec![image::Frame::new(buffer)])),

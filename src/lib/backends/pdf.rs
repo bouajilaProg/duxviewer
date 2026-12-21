@@ -1,5 +1,5 @@
 use crate::core::document::text::PageText;
-use crate::core::document::{PageLink, PagePixels, PageSize, SearchRect};
+use crate::core::document::{PageLink, PageLinkTarget, PagePixels, PageSize, SearchRect};
 use anyhow::{Context, Result, anyhow, ensure};
 use pdfium_render::prelude::*;
 use std::{
@@ -161,14 +161,37 @@ fn page_links(
             }
             let link = annotation.link().ok()?;
             let action = link.action();
-            let destination = match &action {
-                Some(action) => action.as_local_destination_action()?.destination().ok()?,
-                None => link.destination()?,
+            let target = if let Some(uri) = action.as_ref().and_then(PdfAction::as_uri_action) {
+                let uri = uri.uri().ok()?;
+                let uri: String = uri
+                    .trim()
+                    .chars()
+                    .take(1024)
+                    .map(|character| {
+                        if character.is_control()
+                            || matches!(character, '\u{061c}' | '\u{200e}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+                        {
+                            '�'
+                        } else {
+                            character
+                        }
+                    })
+                    .collect();
+                if uri.is_empty() {
+                    return None;
+                }
+                PageLinkTarget::Uri(uri)
+            } else {
+                let destination = match &action {
+                    Some(action) => action.as_local_destination_action()?.destination().ok()?,
+                    None => link.destination()?,
+                };
+                let target = usize::try_from(destination.page_index().ok()?).ok()?;
+                if target >= page_count {
+                    return None;
+                }
+                PageLinkTarget::Page(target)
             };
-            let target = usize::try_from(destination.page_index().ok()?).ok()?;
-            if target >= page_count {
-                return None;
-            }
             let rect = link.rect().ok()?;
             if ![rect.left(), rect.right(), rect.top(), rect.bottom()]
                 .iter()
@@ -408,18 +431,21 @@ mod tests {
 
     #[test]
     #[ignore = "requires bundled PDFium"]
-    fn renders_only_resolvable_internal_links() {
+    fn renders_resolvable_page_and_uri_links() {
         let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/linked-pages.pdf");
         let document = PdfDocument::open(&fixture).unwrap();
         for width in [300, 900] {
             let page = document.render(0, width).unwrap();
-            assert_eq!(page.links.len(), 2);
-            for link in &page.links {
-                assert_eq!(link.target, 1);
+            assert_eq!(page.links.len(), 3);
+            for link in &page.links[..2] {
+                assert!(matches!(link.target, PageLinkTarget::Page(1)));
                 assert!((link.left - 69. / 595.).abs() < 0.004);
             }
             assert!((page.links[0].top - (842. - 550.) / 842.).abs() < 0.004);
             assert!((page.links[1].top - (842. - 500.) / 842.).abs() < 0.004);
+            assert!(
+                matches!(&page.links[2].target, PageLinkTarget::Uri(uri) if uri == "https://example.org/")
+            );
         }
         assert!(document.render(1, 240).unwrap().links.is_empty());
     }
