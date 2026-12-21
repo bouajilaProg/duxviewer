@@ -1,6 +1,7 @@
 use crate::app::Viewer;
 use crate::core::document::PageSize;
 use crate::core::document::text::{PageText, TextPosition, TextSelection};
+use crate::core::services::history::BookmarkScroll;
 use gpui::{prelude::*, *};
 use gpui_component::{
     ActiveTheme,
@@ -22,6 +23,7 @@ pub(crate) struct DocumentScroll {
     horizontal: ScrollHandle,
     page_starts: Rc<[Pixels]>,
     scrollbar_page: Rc<Cell<Option<usize>>>,
+    bookmark_scroll: Option<BookmarkScroll>,
 }
 
 impl DocumentScroll {
@@ -42,6 +44,27 @@ impl DocumentScroll {
 
     pub(crate) fn take_scrollbar_page(&self) -> Option<usize> {
         self.scrollbar_page.take()
+    }
+
+    pub(crate) fn bookmark_scroll(&self, width: u32, top: ListOffset) -> BookmarkScroll {
+        BookmarkScroll {
+            page_width: width,
+            x: self.horizontal.offset().x.into(),
+            y_in_page: top.offset_in_item.into(),
+        }
+    }
+
+    pub(crate) fn restore_bookmark(&mut self, scroll: BookmarkScroll) {
+        self.bookmark_scroll = Some(scroll);
+    }
+
+    fn take_bookmark_offset(&mut self, page: usize, width: u32) -> Option<Pixels> {
+        let scroll = self.bookmark_scroll.take()?;
+        let scale = width as f32 / scroll.page_width.max(1) as f32;
+        let x = (scroll.x * scale).min(0.);
+        let page_height = self.page_starts[page + 1] - self.page_starts[page];
+        self.horizontal.set_offset(point(px(x), px(0.)));
+        Some(px(scroll.y_in_page * scale).clamp(px(0.), page_height))
     }
 }
 
@@ -94,7 +117,31 @@ impl ScrollbarHandle for DocumentScrollbarHandle {
 #[cfg(test)]
 mod tests {
     use super::{DocumentScroll, DocumentScrollbarHandle, PageSize, ScrollbarHandle};
-    use gpui::{ListAlignment, ListState, point, px};
+    use gpui::{ListAlignment, ListOffset, ListState, point, px};
+
+    #[test]
+    fn bookmark_restores_scroll_at_the_laid_out_width() {
+        let mut source = DocumentScroll::default();
+        source.horizontal.set_offset(point(px(-80.), px(0.)));
+        let saved = source.bookmark_scroll(
+            600,
+            ListOffset {
+                item_ix: 0,
+                offset_in_item: px(160.),
+            },
+        );
+        source.restore_bookmark(saved);
+        source.update_page_starts(
+            &[PageSize {
+                width: 600.,
+                height: 800.,
+            }],
+            900,
+        );
+        assert_eq!(source.take_bookmark_offset(0, 900), Some(px(240.)));
+        assert_eq!(source.horizontal.offset().x, px(-120.));
+        assert_eq!(source.take_bookmark_offset(0, 900), None);
+    }
 
     #[test]
     fn document_scrollbar_reaches_unmeasured_pages_without_panning_sideways() {
@@ -161,6 +208,10 @@ impl Viewer {
             };
             self.page_width = width;
             self.document_scroll.update_page_starts(&self.pages, width);
+            let offset = self
+                .document_scroll
+                .take_bookmark_offset(self.page, width)
+                .unwrap_or(offset);
             self.page_list.reset(self.pages.len());
             self.page_list.scroll_to(ListOffset {
                 item_ix: self.page,
