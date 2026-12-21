@@ -1342,7 +1342,9 @@ impl Viewer {
                             div()
                                 .px_1p5()
                                 .rounded_md()
-                                .when(!directory, |badge| badge.bg(cx.theme().muted))
+                                .when(!directory, |badge| {
+                                    badge.bg(cx.theme().muted).text_color(tone)
+                                })
                                 .child(kind),
                         ),
                 )
