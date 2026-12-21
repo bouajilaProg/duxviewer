@@ -21,6 +21,10 @@ pub struct TextReader {
 }
 
 impl TextReader {
+    pub(crate) fn is_markdown(&self) -> bool {
+        matches!(self.content, TextContent::Markdown(_))
+    }
+
     pub fn open(
         document: &mut TextDocument,
         page: usize,
@@ -61,6 +65,7 @@ impl Viewer {
                 .p_6()
                 .child(
                     TextView::prepared_markdown(key, markdown, window, cx)
+                        .font_scale(self.markdown_zoom)
                         .selectable(true)
                         .scrollable(true),
                 )

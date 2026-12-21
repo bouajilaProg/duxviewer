@@ -48,10 +48,8 @@ impl OpenedDocument {
             )),
             OpenMode::Binary => Ok(Self::preview(Format::Binary, PlainText::open_binary(path)?)),
             OpenMode::Auto => match detect(path) {
-                Ok(format @ Format::Text(_)) => {
-                    Self::open_document(path, delimiter, format)
-                        .or_else(|_| Self::fallback_preview(path))
-                }
+                Ok(format @ Format::Text(_)) => Self::open_document(path, delimiter, format)
+                    .or_else(|_| Self::fallback_preview(path)),
                 Err(_) => Self::fallback_preview(path),
                 Ok(format) => Self::open_document(path, delimiter, format).or_else(|error| {
                     PlainText::open(path)

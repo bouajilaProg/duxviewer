@@ -81,7 +81,7 @@ pub(super) static SHORTCUT_GROUPS: &[(&str, &[Shortcut])] = &[
                 "zoom_in",
                 "Zoom in",
                 ZoomIn,
-                true,
+                false,
                 [
                     "ctrl-+",
                     "ctrl-=",
@@ -94,7 +94,7 @@ pub(super) static SHORTCUT_GROUPS: &[(&str, &[Shortcut])] = &[
                 "zoom_out",
                 "Zoom out",
                 ZoomOut,
-                true,
+                false,
                 ["ctrl--", "ctrl-subtract"]
             ),
             shortcut!("fit_width", "Fit width", FitWidth, true, []),
@@ -226,6 +226,8 @@ pub(super) fn install(overrides: &Overrides, cx: &mut App) {
         for key in shortcut.keys(overrides) {
             let context = if matches!(shortcut.id, "scroll_up" | "scroll_down") {
                 "DuxViewer && ScrollableDocument && !Input"
+            } else if matches!(shortcut.id, "zoom_in" | "zoom_out") {
+                "DuxViewer && ZoomableDocument && !Input"
             } else if shortcut.pages_only {
                 "DuxViewer && PaginatedDocument && !Input"
             } else if shortcut.id == "focus_files_path"

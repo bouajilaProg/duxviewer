@@ -180,6 +180,7 @@ pub struct Viewer {
     window: AnyWindowHandle,
     pub loading: bool,
     pub generation: u64,
+    pub(crate) markdown_zoom: f32,
     load_task: Option<Task<()>>,
     folder_watch: Option<Task<()>>,
     files_sidebar: FilesSidebar,
@@ -219,6 +220,7 @@ impl Viewer {
             paths,
             loading: false,
             generation: 0,
+            markdown_zoom: 1.0,
             load_task: None,
             folder_watch: None,
             files_sidebar: FilesSidebar::default(),
@@ -305,8 +307,18 @@ impl Viewer {
         self.set_zoom(self.effective_document_zoom() * factor, cx);
     }
     fn set_zoom(&mut self, zoom: f32, cx: &mut Context<Self>) {
-        self.reader.fit = ZoomMode::Custom;
-        self.reader.zoom = zoom.clamp(0.25, 3.0);
+        let zoom = zoom.clamp(0.25, 3.0);
+        if self
+            .reader
+            .text_reader
+            .as_ref()
+            .is_some_and(|reader| reader.is_markdown())
+        {
+            self.markdown_zoom = zoom;
+        } else {
+            self.reader.fit = ZoomMode::Custom;
+            self.reader.zoom = zoom;
+        }
         cx.notify();
     }
     fn set_fit(&mut self, fit: ZoomMode, cx: &mut Context<Self>) {
@@ -698,6 +710,7 @@ impl Viewer {
                         this.reader.pages = document.pages();
                         this.reader.sheets = document.sheets();
                         this.reader.format = Some(document.format);
+                        this.markdown_zoom = 1.0;
                         this.reader.text_reader = text_reader;
                         this.reader.active_sheet = document.active_sheet();
                         (this.reader.fit, this.reader.zoom) = match (bookmark_scroll, saved.as_ref()) {
@@ -758,6 +771,13 @@ impl Render for Viewer {
             .id("viewer")
             .key_context(if !self.reader.pages.is_empty() {
                 "DuxViewer PaginatedDocument ScrollableDocument"
+            } else if self
+                .reader
+                .text_reader
+                .as_ref()
+                .is_some_and(|reader| reader.is_markdown())
+            {
+                "DuxViewer ZoomableDocument"
             } else if self.reader.text_preview.is_some() {
                 "DuxViewer ScrollableDocument"
             } else if !self.reader.sheets.is_empty() {
@@ -1068,14 +1088,18 @@ impl Viewer {
 
     fn save_position(&mut self) {
         if !self.reading_prefs().remember_position
-            || (self.reader.pages.is_empty() && self.reader.sheets.is_empty() && self.reader.text_reader.is_none())
+            || (self.reader.pages.is_empty()
+                && self.reader.sheets.is_empty()
+                && self.reader.text_reader.is_none())
         {
             return;
         }
         self.sync_document_scroll();
-        if let (Some(path), Some(revision)) = (&self.reader.current, self.reader.position_revision) {
+        if let (Some(path), Some(revision)) = (&self.reader.current, self.reader.position_revision)
+        {
             let position = ReadingPosition {
-                page: self.reader
+                page: self
+                    .reader
                     .text_reader
                     .as_ref()
                     .map_or(self.reader.page, |reader| reader.page()),

@@ -1,8 +1,6 @@
 use crate::app::{Viewer, settings::ZoomMode};
 use crate::core::document::text::{PageText, TextPosition, TextSelection};
-use crate::core::document::{
-    PageLink, PageLinkTarget, PagePixels, PageSize, SearchRect,
-};
+use crate::core::document::{PageLink, PageLinkTarget, PagePixels, PageSize, SearchRect};
 use crate::core::services::history::BookmarkScroll;
 use gpui::{prelude::*, *};
 use gpui_component::{
@@ -335,8 +333,17 @@ impl ScrollbarHandle for DocumentScrollbarHandle {
 
 impl Viewer {
     pub(crate) fn current_bookmark_layout(&self) -> Option<(u32, ListOffset)> {
-        let frame = self.reader.document_scroll.layout.as_ref()?.frames.get(self.reader.page)?;
-        Some((f32::from(frame.full_size.width) as u32, self.reader.page_list.logical_scroll_top()))
+        let frame = self
+            .reader
+            .document_scroll
+            .layout
+            .as_ref()?
+            .frames
+            .get(self.reader.page)?;
+        Some((
+            f32::from(frame.full_size.width) as u32,
+            self.reader.page_list.logical_scroll_top(),
+        ))
     }
 
     pub(crate) fn sync_document_scroll(&mut self) {
@@ -348,7 +355,8 @@ impl Viewer {
         };
         let settings = layout.settings;
         if settings.continuous && settings.item(self.reader.page) != item {
-            self.reader.page = (item * settings.columns).min(self.reader.pages.len().saturating_sub(1));
+            self.reader.page =
+                (item * settings.columns).min(self.reader.pages.len().saturating_sub(1));
         }
     }
 
@@ -367,10 +375,21 @@ impl Viewer {
     }
 
     pub(crate) fn effective_document_zoom(&self) -> f32 {
+        if self
+            .reader
+            .text_reader
+            .as_ref()
+            .is_some_and(|reader| reader.is_markdown())
+        {
+            return self.markdown_zoom;
+        }
         if self.reader.fit == ZoomMode::Custom {
             return self.reader.zoom;
         }
-        match (self.reader.document_scroll.layout.as_ref(), self.reader.pages.first()) {
+        match (
+            self.reader.document_scroll.layout.as_ref(),
+            self.reader.pages.first(),
+        ) {
             (Some(layout), Some(first)) if layout.settings.fit == self.reader.fit => {
                 layout.frames[self.reader.page].scale * first.width / CUSTOM_ZOOM_WIDTH
             }
@@ -445,7 +464,11 @@ impl Viewer {
             .is_none_or(|layout| layout.settings != settings)
             || (settings.crop && crop_changed);
         if rebuild {
-            scroll.layout = Some(DocumentLayout::new(settings, &self.reader.pages, &scroll.crops));
+            scroll.layout = Some(DocumentLayout::new(
+                settings,
+                &self.reader.pages,
+                &scroll.crops,
+            ));
         }
 
         let spread = (!settings.continuous).then(|| settings.spread(self.reader.page));
@@ -479,7 +502,8 @@ impl Viewer {
                 item_ix: item,
                 offset_in_item: if !spread_changed && old_position.item_ix == item {
                     old_position.offset_in_item
-                        * old_scale.map_or(1., |scale| layout.frames[self.reader.page].scale / scale)
+                        * old_scale
+                            .map_or(1., |scale| layout.frames[self.reader.page].scale / scale)
                 } else {
                     px(0.)
                 },
@@ -493,7 +517,10 @@ impl Viewer {
         let item = settings.item(self.reader.page);
         let bookmark_width = f32::from(layout.frames[self.reader.page].full_size.width) as u32;
         if let Some(offset) = scroll.take_bookmark_offset(item, bookmark_width) {
-            self.reader.page_list.scroll_to(ListOffset { item_ix: item, offset_in_item: offset });
+            self.reader.page_list.scroll_to(ListOffset {
+                item_ix: item,
+                offset_in_item: offset,
+            });
         }
         let layout = scroll.layout.as_ref().unwrap();
         if let Some((page, hit)) = scroll.navigation.take() {
@@ -586,7 +613,10 @@ impl Viewer {
         .absolute()
         .inset_0()
         .size_full();
-        let scrollbar = self.reader.document_scroll.scrollbar(&self.reader.page_list);
+        let scrollbar = self
+            .reader
+            .document_scroll
+            .scrollbar(&self.reader.page_list);
         let mut viewport = div()
             .id("horizontal-pages")
             .size_full()
@@ -647,12 +677,7 @@ impl Viewer {
             let rendered = size.as_ref().and_then(|_| {
                 let layout = self.reader.document_scroll.layout.as_ref()?;
                 let render_width = (280. * window.scale_factor()).clamp(64., 4096.) as u32;
-                let key = (
-                    self.generation,
-                    index,
-                    render_width,
-                    layout.settings.crop,
-                );
+                let key = (self.generation, index, render_width, layout.settings.crop);
                 self.request_page(key, cx)
             });
             let body = if let (Some(size), Some(rendered)) = (size, rendered) {
@@ -670,7 +695,9 @@ impl Viewer {
                     )
                     .into_any_element()
             } else {
-                div().child(format!("Page {} preview", index + 1)).into_any_element()
+                div()
+                    .child(format!("Page {} preview", index + 1))
+                    .into_any_element()
             };
             content.child(
                 div()
@@ -702,7 +729,8 @@ impl Viewer {
                     .child(body),
             )
         });
-        let has_selection = self.reader
+        let has_selection = self
+            .reader
             .document_selection
             .is_some_and(|selection| selection.anchor != selection.head);
         self.selection_context_menu(content, has_selection)
@@ -836,7 +864,9 @@ impl Viewer {
                                         offset,
                                     };
                                     let anchor = if event.modifiers.shift {
-                                        this.reader.document_selection.map_or(position, |s| s.anchor)
+                                        this.reader
+                                            .document_selection
+                                            .map_or(position, |s| s.anchor)
                                     } else {
                                         position
                                     };
@@ -881,7 +911,8 @@ impl Viewer {
                         window.on_mouse_event(move |event: &MouseUpEvent, phase, _, cx| {
                             if phase == DispatchPhase::Capture && event.button == MouseButton::Left
                             {
-                                let _ = viewer.update(cx, |this, _| this.reader.selecting_text = false);
+                                let _ =
+                                    viewer.update(cx, |this, _| this.reader.selecting_text = false);
                             }
                         });
                     },
@@ -923,8 +954,12 @@ impl Viewer {
                     .absolute()
                     .left(px(link.left * f32::from(frame.full_size.width)) - frame.origin.x)
                     .top(px(link.top * f32::from(frame.full_size.height)) - frame.origin.y)
-                    .w(px((link.right - link.left) * f32::from(frame.full_size.width)))
-                    .h(px((link.bottom - link.top) * f32::from(frame.full_size.height)));
+                    .w(px(
+                        (link.right - link.left) * f32::from(frame.full_size.width)
+                    ))
+                    .h(px(
+                        (link.bottom - link.top) * f32::from(frame.full_size.height)
+                    ));
                 if show_destinations {
                     let id = (index, link_index);
                     let label: SharedString = match &link.target {
@@ -1112,7 +1147,9 @@ impl Viewer {
         cx.spawn(async move |this, cx| {
             let result = worker.await;
             let _ = this.update(cx, |this, cx| {
-                if this.generation != generation || this.reader.document_selection != Some(selection) {
+                if this.generation != generation
+                    || this.reader.document_selection != Some(selection)
+                {
                     return;
                 }
                 match result {
@@ -1128,11 +1165,7 @@ impl Viewer {
         .detach();
     }
 
-    fn request_page(
-        &mut self,
-        key: PageRenderKey,
-        cx: &mut Context<Self>,
-    ) -> Option<RenderedPage> {
+    fn request_page(&mut self, key: PageRenderKey, cx: &mut Context<Self>) -> Option<RenderedPage> {
         let (_, index, width, crop) = key;
         if let Some(image) = self.images.get(&key) {
             return Some(image);
@@ -1191,7 +1224,8 @@ impl Viewer {
                                 this.reader.document_scroll.crops.entry(index)
                         {
                             entry.insert(margins);
-                            this.reader.document_scroll.crop_changed |= margins != Margins::default();
+                            this.reader.document_scroll.crop_changed |=
+                                margins != Margins::default();
                         }
                         for evicted in this.images.insert(key, image, bytes) {
                             cx.drop_image(evicted.image, None);
@@ -1312,7 +1346,13 @@ mod bookmark_tests {
     fn bookmark_restores_scroll_at_the_laid_out_width() {
         let mut source = DocumentScroll::default();
         source.horizontal.set_offset(point(px(-80.), px(0.)));
-        let saved = source.bookmark_scroll(600, ListOffset { item_ix: 0, offset_in_item: px(160.) });
+        let saved = source.bookmark_scroll(
+            600,
+            ListOffset {
+                item_ix: 0,
+                offset_in_item: px(160.),
+            },
+        );
         source.restore_bookmark(saved);
         source.starts = Rc::from([px(0.), px(1200.)]);
         assert_eq!(source.take_bookmark_offset(0, 900), Some(px(240.)));

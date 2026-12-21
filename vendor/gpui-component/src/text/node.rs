@@ -384,7 +384,7 @@ impl CodeBlock {
                     .rounded(cx.theme().radius)
                     .bg(cx.theme().muted)
                     .font_family(cx.theme().mono_font_family.clone())
-                    .text_size(cx.theme().mono_font_size)
+                    .text_size(cx.theme().mono_font_size * options.font_scale)
                     .relative()
                     .refine_style(&style.code_block)
                     .child(Inline::new(
@@ -674,6 +674,7 @@ impl Paragraph {
 
 #[derive(Default, Clone, Copy)]
 struct NodeRenderOptions {
+    font_scale: f32,
     in_list: bool,
     todo: bool,
     ordered: bool,
@@ -1086,10 +1087,12 @@ impl ParsedContent {
     pub(super) fn render_root(
         self: &Arc<Self>,
         list_state: Option<ListState>,
+        font_scale: f32,
         window: &mut Window,
         cx: &mut App,
     ) -> impl IntoElement {
         let options = NodeRenderOptions {
+            font_scale,
             is_last: true,
             ..Default::default()
         };
@@ -1208,7 +1211,7 @@ impl Node {
                     .id(("h", *level as usize))
                     .pb(rems(0.3))
                     .whitespace_normal()
-                    .text_size(text_size)
+                    .text_size(text_size * options.font_scale)
                     .font_weight(font_weight)
                     .child(children.render(node_cx, window, cx))
                     .into_any_element()

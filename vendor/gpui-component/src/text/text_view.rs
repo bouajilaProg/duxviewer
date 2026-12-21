@@ -43,6 +43,7 @@ pub(crate) fn init(cx: &mut App) {
 
 #[derive(IntoElement, Clone)]
 struct TextViewElement {
+    font_scale: f32,
     list_state: Option<ListState>,
     state: Entity<TextViewState>,
 }
@@ -50,18 +51,27 @@ struct TextViewElement {
 impl RenderOnce for TextViewElement {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         self.state.update(cx, |state, cx| {
-            v_flex().size_full().map(|this| match &state.parsed_result {
-                Some(Ok(content)) => {
-                    this.child(content.render_root(self.list_state.clone(), window, cx))
-                }
-                Some(Err(err)) => this.child(
-                    v_flex()
-                        .gap_1()
-                        .child("Failed to parse content")
-                        .child(err.to_string()),
-                ),
-                None => this,
-            })
+            v_flex()
+                .size_full()
+                .when(self.font_scale != 1.0, |this| {
+                    let font_size = window.text_style().font_size.to_pixels(window.rem_size());
+                    this.text_size(font_size * self.font_scale)
+                })
+                .map(|this| match &state.parsed_result {
+                    Some(Ok(content)) => this.child(content.render_root(
+                        self.list_state.clone(),
+                        self.font_scale,
+                        window,
+                        cx,
+                    )),
+                    Some(Err(err)) => this.child(
+                        v_flex()
+                            .gap_1()
+                            .child("Failed to parse content")
+                            .child(err.to_string()),
+                    ),
+                    None => this,
+                })
         })
     }
 }
@@ -93,6 +103,7 @@ pub struct TextView {
     raw: SharedString,
     state: Entity<TextViewState>,
     style: StyleRefinement,
+    font_scale: f32,
     selectable: bool,
     scrollable: bool,
     code_block_actions: Option<Arc<CodeBlockActionsFn>>,
@@ -251,6 +262,7 @@ pub(crate) struct TextViewState {
     is_selecting: bool,
     is_selectable: bool,
     list_state: ListState,
+    font_scale: f32,
 }
 
 impl TextViewState {
@@ -267,11 +279,26 @@ impl TextViewState {
             is_selecting: false,
             is_selectable: false,
             list_state: ListState::new(0, gpui::ListAlignment::Top, overdraw),
+            font_scale: 1.0,
         }
     }
 }
 
 impl TextViewState {
+    fn set_font_scale(&mut self, font_scale: f32) {
+        self.font_scale = font_scale;
+        self.clear_selection();
+
+        // Zoom changes line wrapping and the cached heights of virtualized blocks.
+        let top = self.list_state.logical_scroll_top();
+        let count = self.list_state.item_count();
+        self.list_state.splice(0..count, count);
+        self.list_state.scroll_to(gpui::ListOffset {
+            item_ix: top.item_ix,
+            offset_in_item: px(0.),
+        });
+    }
+
     /// Save bounds and unselect if bounds changed.
     fn update_bounds(&mut self, bounds: Bounds<Pixels>) {
         if self.bounds.size != bounds.size {
@@ -420,6 +447,7 @@ impl TextView {
             init_state: None,
             raw: SharedString::default(),
             style: StyleRefinement::default(),
+            font_scale: 1.0,
             state,
             selectable: false,
             scrollable: false,
@@ -476,6 +504,7 @@ impl TextView {
             init_state: Some(init_state),
             raw: markdown.clone(),
             style: StyleRefinement::default(),
+            font_scale: 1.0,
             state,
             selectable: false,
             scrollable: false,
@@ -506,6 +535,7 @@ impl TextView {
             id,
             init_state: Some(init_state),
             style: StyleRefinement::default(),
+            font_scale: 1.0,
             state,
             raw: html,
             selectable: false,
@@ -545,6 +575,12 @@ impl TextView {
     /// Set the text view to be selectable, default is false.
     pub fn selectable(mut self, selectable: bool) -> Self {
         self.selectable = selectable;
+        self
+    }
+
+    /// Scale the rendered text within this view without changing its surroundings.
+    pub fn font_scale(mut self, font_scale: f32) -> Self {
+        self.font_scale = font_scale;
         self
     }
 
@@ -684,6 +720,11 @@ impl Element for TextView {
             self.init_state = Some(InitState::Initialized { tx });
         }
 
+        if self.state.read(cx).font_scale != self.font_scale {
+            self.state
+                .update(cx, |state, _| state.set_font_scale(self.font_scale));
+        }
+
         let list_state = &self.state.read(cx).list_state;
 
         let focus_handle = self
@@ -718,6 +759,7 @@ impl Element for TextView {
                 })
             })
             .child(TextViewElement {
+                font_scale: self.font_scale,
                 list_state: if self.scrollable {
                     Some(list_state.clone())
                 } else {

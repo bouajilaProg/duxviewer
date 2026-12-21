@@ -13,14 +13,17 @@ use std::path::Path;
 
 impl Viewer {
     fn bookmark_page(&self) -> Option<(&Path, usize, u32, ListOffset)> {
-        if self.preferences.history.private_reading
-            || self.reader.document_private
-            || self.loading
+        if self.preferences.history.private_reading || self.reader.document_private || self.loading
         {
             return None;
         }
         let (width, top) = self.current_bookmark_layout()?;
-        Some((self.reader.current.as_deref()?, self.reader.page, width, top))
+        Some((
+            self.reader.current.as_deref()?,
+            self.reader.page,
+            width,
+            top,
+        ))
     }
 
     pub(super) fn toggle_bookmark(&mut self, cx: &mut Context<Self>) {
