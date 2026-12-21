@@ -1,6 +1,8 @@
 use crate::app::{Viewer, settings::ZoomMode};
 use crate::core::document::text::{PageText, TextPosition, TextSelection};
-use crate::core::document::{PagePixels, PageSize, SearchRect};
+use crate::core::document::{
+    PageLink, PageLinkTarget, PagePixels, PageSize, SearchRect,
+};
 use crate::core::services::history::BookmarkScroll;
 use gpui::{prelude::*, *};
 use gpui_component::{
@@ -17,6 +19,19 @@ use std::{
 };
 
 pub(crate) type PageRenderKey = (u64, usize, u32, bool);
+
+#[derive(Clone)]
+pub(crate) struct RenderedPage {
+    pub(crate) image: Arc<RenderImage>,
+    links: Arc<[PageLink]>,
+}
+
+pub(crate) struct HoveredPageLink {
+    id: (usize, usize),
+    label: SharedString,
+    scroll_top: (usize, Pixels),
+    horizontal_offset: Pixels,
+}
 
 const PAGE_PADDING: Pixels = px(12.);
 const PAGE_LABEL_GAP: Pixels = px(8.);
@@ -591,6 +606,102 @@ impl Viewer {
                     .inset_0()
                     .child(Scrollbar::new(&scrollbar).scrollbar_show(ScrollbarShow::Always)),
             );
+        let top = self.reader.page_list.logical_scroll_top();
+        if !self.show_link_destinations()
+            || self.hovered_page_link.as_ref().is_some_and(|hovered| {
+                hovered.scroll_top != (top.item_ix, top.offset_in_item)
+                    || hovered.horizontal_offset
+                        != self.reader.document_scroll.horizontal.offset().x
+            })
+        {
+            self.hovered_page_link = None;
+        }
+        let content = content.when_some(self.hovered_page_link.as_ref(), |content, hovered| {
+            content.child(
+                div()
+                    .absolute()
+                    .left_3()
+                    .right_3()
+                    .bottom_3()
+                    .flex()
+                    .justify_end()
+                    .child(
+                        div()
+                            .min_w_0()
+                            .max_w_full()
+                            .px_2()
+                            .py_1()
+                            .rounded_md()
+                            .border_1()
+                            .border_color(cx.theme().border)
+                            .bg(cx.theme().background)
+                            .text_sm()
+                            .truncate()
+                            .child(hovered.label.clone()),
+                    ),
+            )
+        });
+        #[cfg(feature = "flag")]
+        let content = content.when_some(self.linked_page_preview, |content, index| {
+            let size = self.reader.pages.get(index).cloned();
+            let rendered = size.as_ref().and_then(|_| {
+                let layout = self.reader.document_scroll.layout.as_ref()?;
+                let render_width = (280. * window.scale_factor()).clamp(64., 4096.) as u32;
+                let key = (
+                    self.generation,
+                    index,
+                    render_width,
+                    layout.settings.crop,
+                );
+                self.request_page(key, cx)
+            });
+            let body = if let (Some(size), Some(rendered)) = (size, rendered) {
+                let aspect = size.width / size.height;
+                let preview_width = 280_f32.min(320. * aspect);
+                let preview_height = preview_width / aspect;
+                div()
+                    .flex()
+                    .justify_center()
+                    .child(
+                        img(rendered.image)
+                            .w(px(preview_width))
+                            .h(px(preview_height))
+                            .bg(white()),
+                    )
+                    .into_any_element()
+            } else {
+                div().child(format!("Page {} preview", index + 1)).into_any_element()
+            };
+            content.child(
+                div()
+                    .id("linked-page-preview")
+                    .absolute()
+                    .left_3()
+                    .bottom_3()
+                    .p_2()
+                    .rounded_md()
+                    .border_1()
+                    .border_color(cx.theme().border)
+                    .bg(cx.theme().background)
+                    .shadow_md()
+                    .child(
+                        div()
+                            .flex()
+                            .justify_between()
+                            .gap_2()
+                            .child(format!("Page {} preview", index + 1))
+                            .child(
+                                Button::new("close-linked-page-preview")
+                                    .label("Close")
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.linked_page_preview = None;
+                                        cx.notify();
+                                    })),
+                            ),
+                    )
+                    .child(body),
+            )
+        });
         let has_selection = self.reader
             .document_selection
             .is_some_and(|selection| selection.anchor != selection.head);
@@ -639,7 +750,7 @@ impl Viewer {
         let render_width =
             (f32::from(frame.full_size.width) * window.scale_factor()).clamp(64., 4096.) as u32;
         let key = (self.generation, index, render_width, layout.settings.crop);
-        let image = self.request_page(key, cx).or_else(|| {
+        let rendered = self.request_page(key, cx).or_else(|| {
             if self.render_errors.contains_key(&key) {
                 return None;
             }
@@ -655,9 +766,9 @@ impl Viewer {
             .h(frame.size.height)
             .bg(cx.theme().background)
             .flex_none();
-        if let Some(image) = image {
+        if let Some(rendered) = &rendered {
             page = page.bg(white()).child(
-                img(image)
+                img(rendered.image.clone())
                     .absolute()
                     .left(-frame.origin.x)
                     .top(-frame.origin.y)
@@ -799,6 +910,83 @@ impl Viewer {
                 );
             }
         }
+        if let Some(rendered) = &rendered {
+            let show_destinations = self.show_link_destinations();
+            for (link_index, link) in rendered.links.iter().enumerate() {
+                let can_preview =
+                    cfg!(feature = "flag") && matches!(link.target, PageLinkTarget::Page(_));
+                if !show_destinations && !can_preview {
+                    continue;
+                }
+                let mut hit_area = div()
+                    .id(("pdf-link", link_index))
+                    .absolute()
+                    .left(px(link.left * f32::from(frame.full_size.width)) - frame.origin.x)
+                    .top(px(link.top * f32::from(frame.full_size.height)) - frame.origin.y)
+                    .w(px((link.right - link.left) * f32::from(frame.full_size.width)))
+                    .h(px((link.bottom - link.top) * f32::from(frame.full_size.height)));
+                if show_destinations {
+                    let id = (index, link_index);
+                    let label: SharedString = match &link.target {
+                        PageLinkTarget::Page(target) => format!("Page {}", target + 1).into(),
+                        PageLinkTarget::Uri(uri) => SharedString::new(uri.as_str()),
+                    };
+                    hit_area = hit_area
+                        .on_mouse_move(cx.listener(move |this, event: &MouseMoveEvent, _, cx| {
+                            if event.pressed_button.is_none()
+                                && this
+                                    .hovered_page_link
+                                    .as_ref()
+                                    .is_none_or(|hovered| hovered.id != id)
+                            {
+                                let top = this.reader.page_list.logical_scroll_top();
+                                this.hovered_page_link = Some(HoveredPageLink {
+                                    id,
+                                    label,
+                                    scroll_top: (top.item_ix, top.offset_in_item),
+                                    horizontal_offset: this
+                                        .reader
+                                        .document_scroll
+                                        .horizontal
+                                        .offset()
+                                        .x,
+                                });
+                                cx.notify();
+                            }
+                        }))
+                        .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
+                            if !*hovered
+                                && this
+                                    .hovered_page_link
+                                    .as_ref()
+                                    .is_some_and(|hovered| hovered.id == id)
+                            {
+                                this.hovered_page_link = None;
+                                cx.notify();
+                            }
+                        }));
+                }
+                #[cfg(feature = "flag")]
+                if let PageLinkTarget::Page(target) = link.target {
+                    hit_area = hit_area.cursor_pointer().on_click(cx.listener(
+                        move |this, event: &ClickEvent, _, cx| {
+                            if let ClickEvent::Mouse(event) = event
+                                && (event.up.button != MouseButton::Left
+                                    || event.down.modifiers.modified()
+                                    || event.up.modifiers.modified()
+                                    || (event.up.position - event.down.position).magnitude() > 4.)
+                            {
+                                return;
+                            }
+                            this.linked_page_preview = Some(target);
+                            cx.stop_propagation();
+                            cx.notify();
+                        },
+                    ));
+                }
+                page = page.child(hit_area);
+            }
+        }
         div()
             .w(frame.size.width)
             .flex_none()
@@ -830,6 +1018,7 @@ impl Viewer {
     }
 
     pub fn clear_document_selection(&mut self) {
+        self.hovered_page_link = None;
         self.reader.document_selection = None;
         self.reader.selecting_text = false;
         self.page_text.clear();
@@ -943,7 +1132,7 @@ impl Viewer {
         &mut self,
         key: PageRenderKey,
         cx: &mut Context<Self>,
-    ) -> Option<Arc<RenderImage>> {
+    ) -> Option<RenderedPage> {
         let (_, index, width, crop) = key;
         if let Some(image) = self.images.get(&key) {
             return Some(image);
@@ -963,15 +1152,27 @@ impl Viewer {
                 .map_err(|_| anyhow::anyhow!("Document worker failed"))?
                 .render(index, width)?;
             let margins = detect_crop.then(|| Margins::detect(&pixels));
+            let links = pixels.links;
             let mut rgba = pixels.rgba;
             for pixel in rgba.as_chunks_mut::<4>().0 {
                 pixel.swap(0, 2);
             }
             let buffer = image::RgbaImage::from_raw(pixels.width, pixels.height, rgba)
                 .ok_or_else(|| anyhow::anyhow!("Engine returned invalid pixels"))?;
-            let bytes = buffer.len();
+            let bytes = buffer.len()
+                + links.len() * std::mem::size_of::<PageLink>()
+                + links
+                    .iter()
+                    .map(|link| match &link.target {
+                        PageLinkTarget::Page(_) => 0,
+                        PageLinkTarget::Uri(uri) => uri.capacity(),
+                    })
+                    .sum::<usize>();
             anyhow::Ok((
-                Arc::new(RenderImage::new(vec![image::Frame::new(buffer)])),
+                RenderedPage {
+                    image: Arc::new(RenderImage::new(vec![image::Frame::new(buffer)])),
+                    links: links.into(),
+                },
                 bytes,
                 margins,
             ))
@@ -993,7 +1194,7 @@ impl Viewer {
                             this.reader.document_scroll.crop_changed |= margins != Margins::default();
                         }
                         for evicted in this.images.insert(key, image, bytes) {
-                            cx.drop_image(evicted, None);
+                            cx.drop_image(evicted.image, None);
                         }
                     }
                     Err(error) => {

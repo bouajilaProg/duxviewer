@@ -185,7 +185,10 @@ pub struct Viewer {
     files_sidebar: FilesSidebar,
     files_path: FilesPathInput,
     pub focus: FocusHandle,
-    pub images: crate::core::cache::ByteCache<PageRenderKey, Arc<RenderImage>>,
+    pub images: crate::core::cache::ByteCache<PageRenderKey, crate::pages::document::RenderedPage>,
+    #[cfg(feature = "flag")]
+    pub(crate) linked_page_preview: Option<usize>,
+    pub(crate) hovered_page_link: Option<crate::pages::document::HoveredPageLink>,
     pub pending: std::collections::HashSet<PageRenderKey>,
     pub render_errors: std::collections::HashMap<PageRenderKey, String>,
     pub page_input: Entity<InputState>,
@@ -222,6 +225,9 @@ impl Viewer {
             files_path: FilesPathInput::new(window, cx),
             focus: cx.focus_handle(),
             images: crate::core::cache::ByteCache::new(96 * 1024 * 1024),
+            #[cfg(feature = "flag")]
+            linked_page_preview: None,
+            hovered_page_link: None,
             pending: Default::default(),
             render_errors: Default::default(),
             page_input: cx.new(|cx| InputState::new(window, cx).placeholder("Page #")),
@@ -471,6 +477,11 @@ impl Viewer {
             .into_any_element()
     }
     pub(crate) fn home(&mut self, cx: &mut Context<Self>) {
+        #[cfg(feature = "flag")]
+        {
+            self.linked_page_preview = None;
+        }
+        self.hovered_page_link = None;
         self.cancel_session_restore();
         self.show_welcome = true;
         self.park_reader();
@@ -649,6 +660,11 @@ impl Viewer {
                 this.loading = false;
                 match result {
                     Ok((document, path, files, saved, revision, text_reader)) => {
+                        #[cfg(feature = "flag")]
+                        {
+                            this.linked_page_preview = None;
+                        }
+                        this.hovered_page_link = None;
                         if reuse_tab && this.activate_tab(&path, cx) {
                             this.restore_next_document(cx);
                             return;
@@ -796,6 +812,12 @@ impl Render for Viewer {
                 cx.notify();
             }))
             .on_action(cx.listener(|this, _: &Dismiss, window, cx| {
+                #[cfg(feature = "flag")]
+                if this.linked_page_preview.take().is_some() {
+                    cx.notify();
+                    return;
+                }
+                this.hovered_page_link = None;
                 this.reader.document_selection = None;
                 this.reader.selecting_text = false;
                 this.clear_search(window, cx);

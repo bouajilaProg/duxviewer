@@ -43,10 +43,40 @@ objects.append(b"<< /Length " + str(len(stream)).encode() + b" >>\nstream\n" + s
 objects.append(b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 4 0 R >> >> /Contents 7 0 R >>")
 stream = b"BT /F1 18 Tf 70 750 Td (Second page duck) Tj ET"
 objects.append(b"<< /Length " + str(len(stream)).encode() + b" >>\nstream\n" + stream + b"\nendstream")
-output = io.BytesIO(); output.write(b"%PDF-1.4\n"); offsets = [0]
-for index, obj in enumerate(objects, 1):
-    offsets.append(output.tell()); output.write(f"{index} 0 obj\n".encode() + obj + b"\nendobj\n")
-xref = output.tell(); output.write(f"xref\n0 {len(offsets)}\n0000000000 65535 f \n".encode())
-for offset in offsets[1:]: output.write(f"{offset:010d} 00000 n \n".encode())
-output.write(f"trailer\n<< /Size {len(offsets)} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n".encode())
-(root / "sample.pdf").write_bytes(output.getvalue())
+
+def write_pdf(name, objects):
+    output = io.BytesIO()
+    output.write(b"%PDF-1.4\n")
+    offsets = [0]
+    for index, obj in enumerate(objects, 1):
+        offsets.append(output.tell())
+        output.write(f"{index} 0 obj\n".encode() + obj + b"\nendobj\n")
+    xref = output.tell()
+    output.write(f"xref\n0 {len(offsets)}\n0000000000 65535 f \n".encode())
+    for offset in offsets[1:]:
+        output.write(f"{offset:010d} 00000 n \n".encode())
+    output.write(f"trailer\n<< /Size {len(offsets)} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n".encode())
+    (root / name).write_bytes(output.getvalue())
+
+write_pdf("sample.pdf", objects)
+
+objects[0] = b"<< /Type /Catalog /Pages 2 0 R /Dests << /Reference [6 0 R /Fit] >> >>"
+objects[2] = objects[2][:-2] + b"/Annots [8 0 R 12 0 R 9 0 R 10 0 R 11 0 R 13 0 R] >>"
+stream = (
+    b"BT /F1 24 Tf 70 750 Td (Linked page preview) Tj ET\n"
+    b"BT /F1 16 Tf 70 625 Td (Scroll down a little, then click an internal link.) Tj ET\n"
+    b"0 0.2 0.7 rg BT /F1 18 Tf 70 530 Td (Direct link to page 2) Tj "
+    b"0 -50 Td (Named link to page 2) Tj 0 -50 Td (Example.org link) Tj "
+    b"0 -50 Td (Unresolved link) Tj ET\n"
+    b"0 0 0 rg BT /F1 16 Tf 70 345 Td (Drag across this line to select regular text.) Tj ET"
+)
+objects[4] = b"<< /Length " + str(len(stream)).encode() + b" >>\nstream\n" + stream + b"\nendstream"
+objects.extend([
+    b"<< /Type /Annot /Subtype /Link /Rect [69 525 243 550] /Border [0 0 0] /Dest [6 0 R /Fit] >>",
+    b"<< /Type /Annot /Subtype /Link /Rect [69 475 254 500] /Border [0 0 0] /A << /S /GoTo /D /Reference >> >>",
+    b"<< /Type /Annot /Subtype /Link /Rect [69 425 224 450] /Border [0 0 0] /A << /S /URI /URI (https://example.org/) >> >>",
+    b"<< /Type /Annot /Subtype /Link /Rect [69 375 208 400] /Border [0 0 0] /Dest /Missing >>",
+    b"<< /Type /Annot /Subtype /Square /Rect [69 275 208 300] /F 2 >>",
+    b"<< /Type /Annot /Subtype /Link /Rect [69 225 208 250] /F 2 /Dest [6 0 R /Fit] >>",
+])
+write_pdf("linked-pages.pdf", objects)

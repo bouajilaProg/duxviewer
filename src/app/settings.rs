@@ -24,16 +24,29 @@ fn settings_body_height(viewport_height: Pixels) -> Pixels {
         .max(px(180.))
 }
 
-#[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub(super) struct Preferences {
     pub(super) shortcuts: Overrides,
     pub(super) history: HistoryPreferences,
     pub(super) reading: ReadingPreferences,
     pub(super) startup: StartupPreferences,
+    pub(super) show_link_destinations: bool,
 }
 
 impl Global for Preferences {}
+
+impl Default for Preferences {
+    fn default() -> Self {
+        Self {
+            shortcuts: Overrides::default(),
+            history: HistoryPreferences::default(),
+            reading: ReadingPreferences::default(),
+            startup: StartupPreferences::default(),
+            show_link_destinations: true,
+        }
+    }
+}
 
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -415,6 +428,15 @@ impl SettingsEditor {
                         cx.notify();
                     })),
             )
+            .child(
+                Checkbox::new("show-link-destinations")
+                    .label("Show PDF link destinations on hover")
+                    .checked(self.draft.show_link_destinations)
+                    .on_click(cx.listener(|editor, checked: &bool, _, cx| {
+                        editor.draft.show_link_destinations = *checked;
+                        cx.notify();
+                    })),
+            )
             .when_some(self.error.clone(), |panel, error| {
                 panel.child(div().text_sm().text_color(danger).child(error))
             })
@@ -780,6 +802,10 @@ impl Render for SettingsEditor {
 }
 
 impl Viewer {
+    pub(crate) fn show_link_destinations(&self) -> bool {
+        self.preferences.show_link_destinations
+    }
+
     pub(super) fn open_settings(&self, window: &mut Window, cx: &mut Context<Self>) {
         if window.has_active_dialog(cx) {
             return;
@@ -1004,6 +1030,7 @@ mod tests {
         assert!(preferences.startup.show_welcome);
         assert!(!preferences.startup.remember_window);
         assert!(preferences.startup.open_in == OpenDestination::CurrentTab);
+        assert!(preferences.show_link_destinations);
         assert_eq!(preferences.history.recent_limit, 4);
 
         preferences.startup = StartupPreferences {

@@ -121,7 +121,7 @@ impl Viewer {
         self.text_errors.clear();
         self.page_text.clear();
         for image in self.images.clear() {
-            cx.drop_image(image, None);
+            cx.drop_image(image.image, None);
         }
     }
 

@@ -47,6 +47,7 @@ impl WordDocument {
             width: pixmap.width,
             height: pixmap.height,
             rgba: pixmap.data,
+            links: Vec::new(),
         })
     }
     pub fn text(&self, index: usize) -> Result<String> {
