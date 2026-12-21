@@ -629,7 +629,12 @@ impl Viewer {
         }));
     }
 
-    fn browse_folder(&mut self, path: PathBuf, index: Option<usize>, cx: &mut Context<Self>) {
+    pub(super) fn browse_folder(
+        &mut self,
+        path: PathBuf,
+        index: Option<usize>,
+        cx: &mut Context<Self>,
+    ) {
         self.browse_folder_with_input(path, index, None, cx);
     }
 

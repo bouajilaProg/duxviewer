@@ -1430,7 +1430,12 @@ impl Viewer {
     }
 }
 
-pub fn run(initial_path: Option<(PathBuf, OpenMode)>) {
+pub enum LaunchTarget {
+    Document(PathBuf, OpenMode),
+    Folder(PathBuf),
+}
+
+pub fn run(target: Option<LaunchTarget>) {
     let paths = match AppPaths::discover() {
         Ok(paths) => paths,
         Err(error) => {
@@ -1490,8 +1495,14 @@ pub fn run(initial_path: Option<(PathBuf, OpenMode)>) {
                             std::future::ready(())
                         })
                         .detach();
-                        if let Some((path, mode)) = initial_path {
-                            viewer.load_path_as(path, None, mode, cx);
+                        match target {
+                            Some(LaunchTarget::Document(path, mode)) => {
+                                viewer.load_path_as(path, None, mode, cx);
+                            }
+                            Some(LaunchTarget::Folder(path)) => {
+                                viewer.browse_folder(path, None, cx);
+                            }
+                            None => {}
                         }
                         viewer
                     });

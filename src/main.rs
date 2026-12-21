@@ -3,6 +3,8 @@ mod app;
 mod core;
 mod pages;
 
+use std::path::PathBuf;
+
 fn main() -> std::process::ExitCode {
     let paths = core::services::paths::AppPaths::discover();
     let _log_guard =
@@ -31,7 +33,7 @@ fn run() -> anyhow::Result<()> {
     let arguments: Vec<_> = std::env::args_os().skip(1).collect();
     match arguments.first().and_then(|s| s.to_str()) {
         Some("--help" | "-h") => println!(
-            "DuxViewer - local read-only document viewer\n\nUsage: duxviewer [FILE]\n       duxviewer --text FILE\n       duxviewer --binary FILE\n       duxviewer --inspect FILE\n       duxviewer --log-dir\n       duxviewer --version\n\nFormats: PDF, DOC, DOCX, XLS, XLSX, CSV, Markdown, TXT and text or binary previews\nRUST_LOG overrides log verbosity. Terminal and rotating file logging are enabled by default."
+            "DuxViewer - local read-only document viewer\n\nUsage: duxviewer [FILE|FOLDER]\n       duxviewer --text FILE\n       duxviewer --binary FILE\n       duxviewer --inspect FILE\n       duxviewer --log-dir\n       duxviewer --version\n\nUse duxviewer . to browse the current folder in the Files sidebar.\n\nFormats: PDF, DOC, DOCX, XLS, XLSX, CSV, Markdown, TXT and text or binary previews\nRUST_LOG overrides log verbosity. Terminal and rotating file logging are enabled by default."
         ),
         Some("--version" | "-V") => println!("duxviewer {}", env!("CARGO_PKG_VERSION")),
         Some("--log-dir") => println!(
@@ -78,7 +80,10 @@ fn run() -> anyhow::Result<()> {
             } else {
                 OpenMode::Binary
             };
-            app::run(Some((std::path::PathBuf::from(&arguments[1]), mode)));
+            app::run(Some(app::LaunchTarget::Document(
+                PathBuf::from(&arguments[1]),
+                mode,
+            )));
         }
         Some(flag) if flag.starts_with('-') => {
             anyhow::bail!("Unknown option. Run duxviewer --help for usage.")
@@ -86,13 +91,16 @@ fn run() -> anyhow::Result<()> {
         _ => {
             anyhow::ensure!(
                 arguments.len() <= 1,
-                "Open one document at a time. Run duxviewer --help for usage."
+                "Open one file or folder at a time. Run duxviewer --help for usage."
             );
-            app::run(
-                arguments
-                    .first()
-                    .map(|path| (std::path::PathBuf::from(path), OpenMode::Auto)),
-            );
+            app::run(arguments.first().map(|argument| {
+                let path = PathBuf::from(argument);
+                if path.is_dir() {
+                    app::LaunchTarget::Folder(path)
+                } else {
+                    app::LaunchTarget::Document(path, OpenMode::Auto)
+                }
+            }));
         }
     }
     Ok(())
