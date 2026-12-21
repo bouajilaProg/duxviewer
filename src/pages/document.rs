@@ -977,7 +977,7 @@ impl Viewer {
                                 let top = this.reader.page_list.logical_scroll_top();
                                 this.hovered_page_link = Some(HoveredPageLink {
                                     id,
-                                    label,
+                                    label: label.clone(),
                                     scroll_top: (top.item_ix, top.offset_in_item),
                                     horizontal_offset: this
                                         .reader

@@ -1,3 +1,5 @@
+#![recursion_limit = "256"]
+
 mod app;
 #[path = "lib/mod.rs"]
 mod core;
