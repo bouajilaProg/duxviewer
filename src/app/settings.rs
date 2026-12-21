@@ -30,6 +30,38 @@ pub(super) struct Preferences {
     pub(super) shortcuts: Overrides,
     pub(super) history: HistoryPreferences,
     pub(super) reading: ReadingPreferences,
+    pub(super) startup: StartupPreferences,
+}
+
+impl Global for Preferences {}
+
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub(super) struct StartupPreferences {
+    pub(super) restore_session: bool,
+    pub(super) show_welcome: bool,
+    pub(super) remember_window: bool,
+    pub(super) open_in: OpenDestination,
+}
+
+impl Default for StartupPreferences {
+    fn default() -> Self {
+        Self {
+            restore_session: false,
+            show_welcome: true,
+            remember_window: false,
+            open_in: OpenDestination::CurrentTab,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(super) enum OpenDestination {
+    #[default]
+    CurrentTab,
+    NewTab,
+    NewWindow,
 }
 
 #[derive(Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -209,12 +241,14 @@ impl Preferences {
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum SettingsPanel {
+    Startup,
     Shortcuts,
     Reading,
     History,
 }
 
 struct SettingsEditor {
+    original: Preferences,
     draft: Preferences,
     panel: SettingsPanel,
     recording: Option<&'static Shortcut>,
@@ -224,6 +258,78 @@ struct SettingsEditor {
 }
 
 impl SettingsEditor {
+    fn startup_panel(&self, cx: &mut Context<Self>) -> AnyElement {
+        let startup = &self.draft.startup;
+        div()
+            .id("startup-settings")
+            .flex_1()
+            .min_w_0()
+            .px_6()
+            .py_4()
+            .flex()
+            .flex_col()
+            .gap_3()
+            .overflow_y_scroll()
+            .child(
+                div()
+                    .text_size(px(20.))
+                    .font_semibold()
+                    .child("Startup & opening"),
+            )
+            .child(
+                Checkbox::new("restore-session")
+                    .label("Restore previously opened documents")
+                    .checked(startup.restore_session)
+                    .on_click(cx.listener(|editor, checked: &bool, _, cx| {
+                        editor.draft.startup.restore_session = *checked;
+                        cx.notify();
+                    })),
+            )
+            .child(
+                Checkbox::new("show-welcome")
+                    .label("Show the welcome screen on startup")
+                    .checked(startup.show_welcome)
+                    .on_click(cx.listener(|editor, checked: &bool, _, cx| {
+                        editor.draft.startup.show_welcome = *checked;
+                        cx.notify();
+                    })),
+            )
+            .child(
+                Checkbox::new("remember-window")
+                    .label("Remember window size and position")
+                    .checked(startup.remember_window)
+                    .on_click(cx.listener(|editor, checked: &bool, _, cx| {
+                        editor.draft.startup.remember_window = *checked;
+                        cx.notify();
+                    })),
+            )
+            .child(div().text_sm().child("Open documents in"))
+            .child(
+                div().flex().flex_wrap().gap_2().children(
+                    [
+                        (OpenDestination::CurrentTab, "Current tab"),
+                        (OpenDestination::NewTab, "New tab"),
+                        (OpenDestination::NewWindow, "New window"),
+                    ]
+                    .map(|(destination, label)| {
+                        Button::new(label)
+                            .small()
+                            .outline()
+                            .selected(startup.open_in == destination)
+                            .label(label)
+                            .on_click(cx.listener(move |editor, _, _, cx| {
+                                editor.draft.startup.open_in = destination;
+                                cx.notify();
+                            }))
+                    }),
+                ),
+            )
+            .when_some(self.error.clone(), |panel, error| {
+                panel.child(div().text_sm().text_color(cx.theme().danger).child(error))
+            })
+            .into_any_element()
+    }
+
     fn reading_panel(&self, cx: &mut Context<Self>) -> AnyElement {
         let reading = &self.draft.reading;
         let danger = cx.theme().danger;
@@ -597,7 +703,7 @@ impl Render for SettingsEditor {
                     .flex()
                     .flex_col()
                     .gap_1()
-                    .children([(SettingsPanel::Shortcuts, "Shortcuts"), (SettingsPanel::Reading, "Reading"), (SettingsPanel::History, "History & privacy")].map(|(panel, label)| {
+                    .children([(SettingsPanel::Startup, "Startup & opening"), (SettingsPanel::Shortcuts, "Shortcuts"), (SettingsPanel::Reading, "Reading"), (SettingsPanel::History, "History & privacy")].map(|(panel, label)| {
                         Button::new(label).ghost().w_full().justify_start()
                             .when(self.panel == panel, |button| button.bg(theme.accent))
                             .label(label)
@@ -610,6 +716,7 @@ impl Render for SettingsEditor {
                     })),
             )
             .child(match self.panel {
+                SettingsPanel::Startup => self.startup_panel(cx),
                 SettingsPanel::History => self.history_panel(cx),
                 SettingsPanel::Reading => self.reading_panel(cx),
                 SettingsPanel::Shortcuts => {
@@ -680,8 +787,9 @@ impl Viewer {
 
         let viewer = cx.entity().downgrade();
         let editor = cx.new(|_| SettingsEditor {
+            original: self.preferences.clone(),
             draft: self.preferences.clone(),
-            panel: SettingsPanel::Shortcuts,
+            panel: SettingsPanel::Startup,
             recording: None,
             error: None,
             keystrokes: None,
@@ -697,14 +805,26 @@ impl Viewer {
                 if !apply_editor.read(cx).can_apply() {
                     return false;
                 }
-                let draft = apply_editor.read(cx).draft.clone();
+                let editor = apply_editor.read(cx);
+                let mut draft = editor.draft.clone();
+                let original = editor.original.clone();
                 let result = viewer.update(cx, |viewer, cx| {
-                    if viewer.preferences != draft {
+                    let current = cx.global::<Preferences>();
+                    if draft.startup == original.startup {
+                        draft.startup = current.startup.clone();
+                    }
+                    if draft.history == original.history {
+                        draft.history = current.history.clone();
+                    }
+                    if draft.shortcuts == original.shortcuts {
+                        draft.shortcuts = current.shortcuts.clone();
+                    }
+                    if *current != draft {
                         draft.save(&viewer.paths.config)?;
-                        shortcuts::install(&draft.shortcuts, cx);
-                        viewer.apply_history_preferences(&draft.history, cx);
-                        viewer.preferences = draft;
-                        cx.notify();
+                        if current.shortcuts != draft.shortcuts {
+                            shortcuts::install(&draft.shortcuts, cx);
+                        }
+                        cx.set_global(draft);
                     }
                     anyhow::Ok(())
                 });
@@ -866,7 +986,35 @@ impl Viewer {
 
 #[cfg(test)]
 mod tests {
-    use super::{ARROW_PAGE_NAVIGATION_FILE, Preferences, shortcuts};
+    use super::{
+        ARROW_PAGE_NAVIGATION_FILE, OpenDestination, Preferences, SHORTCUTS_FILE,
+        StartupPreferences, shortcuts,
+    };
+
+    #[test]
+    fn startup_preferences_keep_existing_defaults_and_round_trip() {
+        let directory = tempfile::tempdir().unwrap();
+        std::fs::write(
+            directory.path().join(SHORTCUTS_FILE),
+            r#"{"history":{"recent_limit":4}}"#,
+        )
+        .unwrap();
+        let mut preferences = Preferences::load(directory.path());
+        assert!(!preferences.startup.restore_session);
+        assert!(preferences.startup.show_welcome);
+        assert!(!preferences.startup.remember_window);
+        assert!(preferences.startup.open_in == OpenDestination::CurrentTab);
+        assert_eq!(preferences.history.recent_limit, 4);
+
+        preferences.startup = StartupPreferences {
+            restore_session: true,
+            show_welcome: false,
+            remember_window: true,
+            open_in: OpenDestination::NewWindow,
+        };
+        preferences.save(directory.path()).unwrap();
+        assert!(Preferences::load(directory.path()) == preferences);
+    }
 
     #[test]
     fn shortcuts_persist_and_respect_the_legacy_arrow_preference() {

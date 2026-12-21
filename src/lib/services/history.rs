@@ -3,8 +3,16 @@ use serde::{Deserialize, Serialize};
 use std::{
     fs::OpenOptions,
     path::{Path, PathBuf},
+    sync::LazyLock,
     time::{SystemTime, UNIX_EPOCH},
 };
+
+static SESSION_OWNER: LazyLock<String> = LazyLock::new(|| {
+    let started = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default();
+    format!("{}-{}", std::process::id(), started.as_nanos())
+});
 
 pub(crate) const MAX_RECENT: usize = 7;
 pub(crate) const RECENT_LIMIT: usize = 50;
@@ -60,7 +68,6 @@ enum HistoryFile {
 pub struct History {
     data: HistoryData,
     path: PathBuf,
-    session_owner: String,
 }
 
 #[derive(Clone, Copy)]
@@ -74,15 +81,7 @@ impl History {
     pub fn load(directory: &Path) -> Self {
         let path = directory.join("recent.json");
         let data = Self::read(&path);
-        let started = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap_or_default();
-        let session_owner = format!("{}-{}", std::process::id(), started.as_nanos());
-        Self {
-            data,
-            path,
-            session_owner,
-        }
+        Self { data, path }
     }
 
     fn read(path: &Path) -> HistoryData {
@@ -217,7 +216,7 @@ impl History {
             .open(parent.join("recent.lock"))?;
         lock.lock()?;
         let mut data = Self::read(&self.path);
-        if mutate(&mut data, &self.session_owner) {
+        if mutate(&mut data, &SESSION_OWNER) {
             let mut temp = tempfile::NamedTempFile::new_in(parent)?;
             serde_json::to_writer_pretty(&mut temp, &data)?;
             temp.persist(&self.path).context("Cannot persist history")?;
@@ -236,6 +235,22 @@ fn move_to_front(entries: &mut Vec<PathBuf>, path: &Path, limit: usize) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn document_opens_in_multiple_windows_share_a_session() {
+        let temp = tempfile::tempdir().unwrap();
+        let first_path = Path::new("first.pdf");
+        let second_path = Path::new("second.pdf");
+        let mut first = History::load(temp.path());
+        let mut second = History::load(temp.path());
+
+        first.touch(first_path, None).unwrap();
+        second.touch(second_path, None).unwrap();
+
+        let history = History::load(temp.path());
+        assert_eq!(history.session(), [second_path, first_path]);
+        assert!(history.recent().is_empty());
+    }
 
     #[test]
     fn history_stores_are_independent_and_persistent() {

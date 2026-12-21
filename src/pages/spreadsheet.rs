@@ -109,7 +109,7 @@ impl UniformListDecoration for SpreadsheetViewport {
     ) -> AnyElement {
         if !visible.is_empty() {
             let _ = self.0.update(cx, |viewer, cx| {
-                viewer.row = visible.start;
+                viewer.reader.row = visible.start;
                 viewer.request_rows(visible, cx);
             });
         }
@@ -133,21 +133,21 @@ fn row_window(
 
 impl Viewer {
     pub fn spreadsheet_page(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        let Some(sheet) = self.sheets.get(self.active_sheet).cloned() else {
+        let Some(sheet) = self.reader.sheets.get(self.reader.active_sheet).cloned() else {
             return div()
                 .p_8()
                 .child("No worksheets to display.")
                 .into_any_element();
         };
-        self.spreadsheet_scroll.layout(
+        self.reader.spreadsheet_scroll.layout(
             sheet.columns,
             self.reader_pane_width(window) - ROW_GUTTER_WIDTH,
         );
-        let scroll = self.spreadsheet_scroll.clone();
+        let scroll = self.reader.spreadsheet_scroll.clone();
         let columns = scroll.visible_columns(sheet.columns);
         let inset = -scroll.offset().x - COLUMN_WIDTH * columns.start as f32;
         let page_width = COLUMN_WIDTH * (scroll.viewport_width / COLUMN_WIDTH).floor().max(1.);
-        self.visible_columns = columns.clone();
+        self.reader.visible_columns = columns.clone();
         let controls = div()
             .flex()
             .flex_wrap()
@@ -175,7 +175,7 @@ impl Viewer {
                     .tooltip("Earlier columns")
                     .disabled(scroll.offset().x == px(0.))
                     .on_click(cx.listener(move |this, _, _, cx| {
-                        this.spreadsheet_scroll.scroll_by(page_width);
+                        this.reader.spreadsheet_scroll.scroll_by(page_width);
                         cx.notify();
                     })),
             )
@@ -187,7 +187,7 @@ impl Viewer {
                     .tooltip("Later columns")
                     .disabled(scroll.viewport_width - scroll.offset().x >= scroll.content_width)
                     .on_click(cx.listener(move |this, _, _, cx| {
-                        this.spreadsheet_scroll.scroll_by(-page_width);
+                        this.reader.spreadsheet_scroll.scroll_by(-page_width);
                         cx.notify();
                     })),
             )
@@ -198,7 +198,7 @@ impl Viewer {
                     .child(format!("{} rows · {} columns", sheet.rows, sheet.columns)),
             )
             .when(
-                self.format == Some(crate::core::document::Format::Csv),
+                self.reader.format == Some(crate::core::document::Format::Csv),
                 |bar| {
                     bar.child(
                         Button::new("sheet-options")
@@ -206,18 +206,19 @@ impl Viewer {
                             .small()
                             .label("CSV options")
                             .on_click(cx.listener(|this, _, _, cx| {
-                                this.sheet_options_visible = !this.sheet_options_visible;
+                                this.reader.sheet_options_visible =
+                                    !this.reader.sheet_options_visible;
                                 cx.notify();
                             })),
                     )
                 },
             )
-            .when(self.grid_error.is_some(), |d| {
+            .when(self.reader.grid_error.is_some(), |d| {
                 d.child(
                     Button::new("retry-rows")
                         .label("Retry rows")
                         .on_click(cx.listener(|this, _, _, cx| {
-                            this.grid_error = None;
+                            this.reader.grid_error = None;
                             cx.notify();
                         })),
                 )
@@ -240,18 +241,19 @@ impl Viewer {
                     .ghost()
                     .small()
                     .label("Copy")
-                    .disabled(self.selection.is_none())
+                    .disabled(self.reader.selection.is_none())
                     .on_click(cx.listener(|this, _, _, cx| this.copy_selection(cx))),
             )
             .child(
                 div().flex_1().min_w_0().child(
-                    self.selection
+                    self.reader
+                        .selection
                         .map(|(_, cell)| {
                             format!(
                                 "{}{}: {}",
                                 column_label(cell.column),
                                 cell.row + 1,
-                                self.selected_text
+                                self.reader.selected_text
                             )
                         })
                         .unwrap_or_else(|| {
@@ -281,12 +283,14 @@ impl Viewer {
             .border_t_1()
             .border_color(cx.theme().border)
             .bg(cx.theme().muted)
-            .children(self.sheets.iter().enumerate().map(|(index, sheet)| {
+            .children(self.reader.sheets.iter().enumerate().map(|(index, sheet)| {
                 Button::new(("sheet", index))
                     .ghost()
                     .small()
                     .label(sheet.name.clone())
-                    .when(index == self.active_sheet, |b| b.bg(cx.theme().accent))
+                    .when(index == self.reader.active_sheet, |b| {
+                        b.bg(cx.theme().accent)
+                    })
                     .on_click(cx.listener(move |this, _, _, cx| this.switch_sheet(index, cx)))
             }));
         let delimiters = div()
@@ -304,8 +308,8 @@ impl Viewer {
                         .small()
                         .label(label)
                         .on_click(cx.listener(move |this, _, _, cx| {
-                            if let Some(path) = this.current.clone() {
-                                this.load_path(path, Some(delimiter), cx);
+                            if let Some(path) = this.reader.current.clone() {
+                                this.reload_with_delimiter(path, delimiter, cx);
                             }
                         }))
                 },
@@ -317,12 +321,12 @@ impl Viewer {
                 range
                     .map(|row| {
                         let data = row
-                            .checked_sub(this.grid_start)
-                            .and_then(|offset| this.grid_rows.get(offset));
-                        let cells = this.visible_columns.clone().map(|column| {
+                            .checked_sub(this.reader.grid_start)
+                            .and_then(|offset| this.reader.grid_rows.get(offset));
+                        let cells = this.reader.visible_columns.clone().map(|column| {
                             let cell = Cell { row, column };
                             let value = column
-                                .checked_sub(this.loaded_columns.start)
+                                .checked_sub(this.reader.loaded_columns.start)
                                 .and_then(|offset| data.and_then(|row| row.get(offset)))
                                 .cloned()
                                 .unwrap_or_default();
@@ -345,7 +349,7 @@ impl Viewer {
                                     MouseButton::Left,
                                     cx.listener(move |this, event: &MouseDownEvent, window, cx| {
                                         this.select_cell(cell, event.modifiers.shift);
-                                        this.selected_text = value.clone();
+                                        this.reader.selected_text = value.clone();
                                         this.focus.focus(window);
                                         cx.notify();
                                     }),
@@ -372,7 +376,7 @@ impl Viewer {
         )
         // The row renderer is also called for the sizing probe.
         .with_decoration(SpreadsheetViewport(cx.weak_entity()))
-        .track_scroll(self.grid_scroll.clone())
+        .track_scroll(self.reader.grid_scroll.clone())
         .flex_1();
 
         let viewer = cx.weak_entity();
@@ -387,7 +391,7 @@ impl Viewer {
                     let delta = event.delta.pixel_delta(px(48.));
                     if let Some(x) = horizontal_wheel_delta(delta, event.modifiers.shift) {
                         let _ = viewer.update(cx, |this, cx| {
-                            if this.spreadsheet_scroll.scroll_by(x) {
+                            if this.reader.spreadsheet_scroll.scroll_by(x) {
                                 cx.notify();
                             }
                         });
@@ -414,7 +418,7 @@ impl Viewer {
                 .child(header)
                 .child(div().flex_1().min_h_0().child(self.selection_context_menu(
                     div().size_full().flex().flex_col().child(grid),
-                    self.selection.is_some(),
+                    self.reader.selection.is_some(),
                 )))
                 .when(scroll.content_width > scroll.viewport_width, |body| {
                     body.child(
@@ -439,8 +443,8 @@ impl Viewer {
             .flex_col()
             .child(controls)
             .when(
-                self.format == Some(crate::core::document::Format::Csv)
-                    && self.sheet_options_visible,
+                self.reader.format == Some(crate::core::document::Format::Csv)
+                    && self.reader.sheet_options_visible,
                 |d| d.child(delimiters),
             )
             .child(selection)
@@ -449,21 +453,21 @@ impl Viewer {
             .into_any_element()
     }
     pub fn switch_sheet(&mut self, index: usize, cx: &mut Context<Self>) {
-        if index == self.active_sheet {
+        if self.loading || index == self.reader.active_sheet || self.reader.sheet_loading {
             return;
         }
-        let Some(document) = self.document.clone() else {
+        let Some(document) = self.reader.document.clone() else {
             return;
         };
         self.search.cancel();
         self.generation += 1;
-        let generation = self.generation;
-        self.loading = true;
-        self.grid_error = None;
-        self.grid_rows.clear();
-        self.grid_pending = false;
-        self.selection = None;
-        self.selected_text.clear();
+        let id = self.reader.id;
+        self.reader.sheet_loading = true;
+        self.reader.grid_error = None;
+        self.reader.grid_rows.clear();
+        self.reader.grid_pending = false;
+        self.reader.selection = None;
+        self.reader.selected_text.clear();
         let worker = cx.background_executor().spawn(async move {
             let mut document = document
                 .lock()
@@ -474,17 +478,17 @@ impl Viewer {
         cx.spawn(async move |this, cx| {
             let result = worker.await;
             let _ = this.update(cx, |this, cx| {
-                if this.generation != generation {
+                let Some(reader) = this.reader_by_id(id) else {
                     return;
-                }
-                this.loading = false;
+                };
+                reader.sheet_loading = false;
                 match result {
                     Ok((sheets, active)) => {
-                        this.sheets = sheets;
-                        this.active_sheet = active;
-                        this.row = 0;
-                        this.spreadsheet_scroll = SpreadsheetScroll::default();
-                        this.grid_scroll = UniformListScrollHandle::new();
+                        reader.sheets = sheets;
+                        reader.active_sheet = active;
+                        reader.row = 0;
+                        reader.spreadsheet_scroll = SpreadsheetScroll::default();
+                        reader.grid_scroll = UniformListScrollHandle::new();
                     }
                     Err(error) => this.show_notice(format!("Cannot open sheet: {error:#}"), cx),
                 }
@@ -499,13 +503,15 @@ impl Viewer {
         match result {
             Ok(cell)
                 if self
+                    .reader
                     .sheets
-                    .get(self.active_sheet)
+                    .get(self.reader.active_sheet)
                     .is_some_and(|s| cell.row < s.rows && cell.column < s.columns) =>
             {
-                self.row = cell.row;
-                self.spreadsheet_scroll.jump_to_column(cell.column);
-                self.grid_scroll
+                self.reader.row = cell.row;
+                self.reader.spreadsheet_scroll.jump_to_column(cell.column);
+                self.reader
+                    .grid_scroll
                     .scroll_to_item(cell.row, ScrollStrategy::Center);
                 self.select_cell(cell, false);
             }
@@ -515,32 +521,36 @@ impl Viewer {
         cx.notify();
     }
     fn request_rows(&mut self, visible: Range<usize>, cx: &mut Context<Self>) {
-        let columns = self.visible_columns.clone();
-        if self.grid_error.is_some() || self.grid_pending {
+        let columns = self.reader.visible_columns.clone();
+        if self.reader.grid_error.is_some() || self.reader.grid_pending {
             return;
         }
-        let cached = if self.loaded_columns.start <= columns.start
-            && self.loaded_columns.end >= columns.end
+        let cached = if self.reader.loaded_columns.start <= columns.start
+            && self.reader.loaded_columns.end >= columns.end
         {
-            self.grid_start..self.grid_start + self.grid_rows.len()
+            self.reader.grid_start..self.reader.grid_start + self.reader.grid_rows.len()
         } else {
             0..0
         };
-        let Some(rows) = row_window(visible, cached, self.sheets[self.active_sheet].rows) else {
+        let Some(rows) = row_window(
+            visible,
+            cached,
+            self.reader.sheets[self.reader.active_sheet].rows,
+        ) else {
             return;
         };
-        let Some(document) = self.document.clone() else {
+        let Some(document) = self.reader.document.clone() else {
             return;
         };
         let generation = self.generation;
-        let active = self.active_sheet;
+        let active = self.reader.active_sheet;
         // Keep nearby cells loaded as a trackpad gesture crosses column boundaries.
         let columns = columns.start.saturating_sub(4)
             ..columns
                 .end
                 .saturating_add(4)
-                .min(self.sheets[active].columns);
-        self.grid_pending = true;
+                .min(self.reader.sheets[active].columns);
+        self.reader.grid_pending = true;
         let start = rows.start;
         let request_columns = columns.clone();
         let worker = cx.background_executor().spawn(async move {
@@ -552,34 +562,34 @@ impl Viewer {
         cx.spawn(async move |this, cx| {
             let result = worker.await;
             let _ = this.update(cx, |this, cx| {
-                if this.generation != generation || this.active_sheet != active {
+                if this.generation != generation || this.reader.active_sheet != active {
                     return;
                 }
-                this.grid_pending = false;
+                this.reader.grid_pending = false;
                 match result {
                     Ok(rows) => {
-                        this.grid_rows = rows;
-                        this.grid_start = start;
-                        this.loaded_columns = columns;
-                        if let Some((_, cell)) = this.selection
+                        this.reader.grid_rows = rows;
+                        this.reader.grid_start = start;
+                        this.reader.loaded_columns = columns;
+                        if let Some((_, cell)) = this.reader.selection
                             && let Some(value) = cell
                                 .row
                                 .checked_sub(start)
-                                .and_then(|r| this.grid_rows.get(r))
+                                .and_then(|r| this.reader.grid_rows.get(r))
                                 .and_then(|r| {
                                     cell.column
-                                        .checked_sub(this.loaded_columns.start)
+                                        .checked_sub(this.reader.loaded_columns.start)
                                         .and_then(|c| r.get(c))
                                 })
                         {
-                            this.selected_text.clone_from(value);
+                            this.reader.selected_text.clone_from(value);
                         }
                     }
                     Err(error) => {
                         let message = format!(
                             "Cannot read rows: {error:#}. Reopen the document if it changed."
                         );
-                        this.grid_error = Some(message);
+                        this.reader.grid_error = Some(message);
                     }
                 }
                 cx.notify();
@@ -591,27 +601,27 @@ impl Viewer {
 
 impl Viewer {
     pub fn is_selected(&self, cell: Cell) -> bool {
-        self.selection.is_some_and(|(a, b)| {
+        self.reader.selection.is_some_and(|(a, b)| {
             (a.row.min(b.row)..=a.row.max(b.row)).contains(&cell.row)
                 && (a.column.min(b.column)..=a.column.max(b.column)).contains(&cell.column)
         })
     }
     pub fn select_cell(&mut self, cell: Cell, extend: bool) {
-        self.selection = Some((
+        self.reader.selection = Some((
             if extend {
-                self.selection.map(|s| s.0).unwrap_or(cell)
+                self.reader.selection.map(|s| s.0).unwrap_or(cell)
             } else {
                 cell
             },
             cell,
         ));
-        self.selected_text = cell
+        self.reader.selected_text = cell
             .row
-            .checked_sub(self.grid_start)
-            .and_then(|r| self.grid_rows.get(r))
+            .checked_sub(self.reader.grid_start)
+            .and_then(|r| self.reader.grid_rows.get(r))
             .and_then(|row| {
                 cell.column
-                    .checked_sub(self.loaded_columns.start)
+                    .checked_sub(self.reader.loaded_columns.start)
                     .and_then(|c| row.get(c))
             })
             .cloned()
@@ -624,13 +634,13 @@ impl Viewer {
         extend: bool,
         cx: &mut Context<Self>,
     ) {
-        let Some(sheet) = self.sheets.get(self.active_sheet) else {
+        let Some(sheet) = self.reader.sheets.get(self.reader.active_sheet) else {
             return;
         };
         if sheet.rows == 0 || sheet.columns == 0 {
             return;
         }
-        let current = self.selection.map(|s| s.1).unwrap_or_default();
+        let current = self.reader.selection.map(|s| s.1).unwrap_or_default();
         let cell = Cell {
             row: current
                 .row
@@ -641,23 +651,24 @@ impl Viewer {
                 .saturating_add_signed(column_delta)
                 .min(sheet.columns - 1),
         };
-        self.spreadsheet_scroll.reveal_column(cell.column);
-        if cell.row < self.row || cell.row > self.row + 12 {
-            self.grid_scroll
+        self.reader.spreadsheet_scroll.reveal_column(cell.column);
+        if cell.row < self.reader.row || cell.row > self.reader.row + 12 {
+            self.reader
+                .grid_scroll
                 .scroll_to_item(cell.row, ScrollStrategy::Center);
         }
         self.select_cell(cell, extend);
         cx.notify();
     }
     pub fn copy_selection(&mut self, cx: &mut Context<Self>) {
-        if !self.pages.is_empty() {
+        if !self.reader.pages.is_empty() {
             self.copy_document_selection(cx);
             return;
         }
-        let Some((a, b)) = self.selection else {
+        let Some((a, b)) = self.reader.selection else {
             return;
         };
-        let Some(document) = self.document.clone() else {
+        let Some(document) = self.reader.document.clone() else {
             return;
         };
         let rows = a.row.min(b.row)..a.row.max(b.row) + 1;

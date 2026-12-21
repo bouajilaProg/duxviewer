@@ -16,7 +16,7 @@ enum TextContent {
 pub struct TextReader {
     content: TextContent,
     page: usize,
-    count: usize,
+    pub(crate) count: usize,
     pending: bool,
 }
 
@@ -54,7 +54,7 @@ impl Viewer {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let key = SharedString::from(format!("text-reader-{}-{}", self.generation, reader.page));
+        let key = SharedString::from(format!("text-reader-{}-{}", self.reader.id, reader.page));
         let content = match &reader.content {
             TextContent::Markdown(markdown) => div()
                 .size_full()
@@ -122,6 +122,7 @@ impl Viewer {
 
     pub fn move_text_page(&mut self, delta: isize, cx: &mut Context<Self>) {
         if let Some(page) = self
+            .reader
             .text_reader
             .as_ref()
             .and_then(|reader| reader.page.checked_add_signed(delta))
@@ -131,18 +132,18 @@ impl Viewer {
     }
 
     pub fn go_to_text_page(&mut self, page: usize, cx: &mut Context<Self>) {
-        let Some(reader) = &mut self.text_reader else {
+        let Some(reader) = &mut self.reader.text_reader else {
             return;
         };
         if reader.pending || page >= reader.count || page == reader.page {
             return;
         }
-        let Some(document) = self.document.clone() else {
+        let Some(document) = self.reader.document.clone() else {
             return;
         };
         reader.pending = true;
         cx.notify();
-        let generation = self.generation;
+        let id = self.reader.id;
         let worker = cx.background_executor().spawn(async move {
             let mut document = document
                 .lock()
@@ -155,10 +156,10 @@ impl Viewer {
         cx.spawn(async move |this, cx| {
             let result = worker.await;
             let _ = this.update(cx, |this, cx| {
-                if generation != this.generation {
-                    return;
-                }
-                if let Some(reader) = &mut this.text_reader {
+                if let Some(reader) = this
+                    .reader_by_id(id)
+                    .and_then(|reader| reader.text_reader.as_mut())
+                {
                     reader.pending = false;
                     match result {
                         Ok(content) => {

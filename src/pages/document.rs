@@ -249,13 +249,13 @@ struct DocumentScrollbarHandle {
 
 impl DocumentScrollbarHandle {
     fn max_y(&self) -> Pixels {
-        (self.content_size().height - self.pages.viewport_bounds().size.height).max(px(0.))
+        (self.content_size().height - self.reader.pages.viewport_bounds().size.height).max(px(0.))
     }
 }
 
 impl ScrollbarHandle for DocumentScrollbarHandle {
     fn offset(&self) -> Point<Pixels> {
-        let top = self.pages.logical_scroll_top();
+        let top = self.reader.pages.logical_scroll_top();
         let start = self
             .starts
             .get(top.item_ix)
@@ -279,7 +279,7 @@ impl ScrollbarHandle for DocumentScrollbarHandle {
                 .partition_point(|start| *start <= top)
                 .saturating_sub(1)
                 .min(self.starts.len() - 2);
-            self.pages.scroll_to(ListOffset {
+            self.reader.pages.scroll_to(ListOffset {
                 item_ix: item,
                 offset_in_item: top - self.starts[item],
             });
@@ -297,15 +297,15 @@ impl ScrollbarHandle for DocumentScrollbarHandle {
 
 impl Viewer {
     pub(crate) fn sync_document_scroll(&mut self) {
-        let Some(item) = self.document_scroll.scroll_item.take() else {
+        let Some(item) = self.reader.document_scroll.scroll_item.take() else {
             return;
         };
-        let Some(layout) = &self.document_scroll.layout else {
+        let Some(layout) = &self.reader.document_scroll.layout else {
             return;
         };
         let settings = layout.settings;
-        if settings.continuous && settings.item(self.page) != item {
-            self.page = (item * settings.columns).min(self.pages.len().saturating_sub(1));
+        if settings.continuous && settings.item(self.reader.page) != item {
+            self.reader.page = (item * settings.columns).min(self.reader.pages.len().saturating_sub(1));
         }
     }
 
@@ -315,23 +315,23 @@ impl Viewer {
         hit: Option<&SearchRect>,
         cx: &mut Context<Self>,
     ) {
-        if page < self.pages.len() {
-            self.document_scroll.scroll_item.take();
-            self.page = page;
-            self.document_scroll.navigation = Some((page, hit.cloned()));
+        if page < self.reader.pages.len() {
+            self.reader.document_scroll.scroll_item.take();
+            self.reader.page = page;
+            self.reader.document_scroll.navigation = Some((page, hit.cloned()));
             cx.notify();
         }
     }
 
     pub(crate) fn effective_document_zoom(&self) -> f32 {
-        if self.fit == ZoomMode::Custom {
-            return self.zoom;
+        if self.reader.fit == ZoomMode::Custom {
+            return self.reader.zoom;
         }
-        match (self.document_scroll.layout.as_ref(), self.pages.first()) {
-            (Some(layout), Some(first)) if layout.settings.fit == self.fit => {
-                layout.frames[self.page].scale * first.width / CUSTOM_ZOOM_WIDTH
+        match (self.reader.document_scroll.layout.as_ref(), self.reader.pages.first()) {
+            (Some(layout), Some(first)) if layout.settings.fit == self.reader.fit => {
+                layout.frames[self.reader.page].scale * first.width / CUSTOM_ZOOM_WIDTH
             }
-            _ => self.zoom,
+            _ => self.reader.zoom,
         }
     }
 
@@ -341,10 +341,10 @@ impl Viewer {
         wheel: bool,
         cx: &mut Context<Self>,
     ) {
-        let scroll = &self.document_scroll;
+        let scroll = &self.reader.document_scroll;
         let Some(layout) = &scroll.layout else { return };
         let settings = layout.settings;
-        let scrollbar = scroll.scrollbar(&self.page_list);
+        let scrollbar = scroll.scrollbar(&self.reader.page_list);
         let offset = scrollbar.offset();
         let next_y = (offset.y - distance * self.reading_prefs().scroll_factor())
             .clamp(-scrollbar.max_y(), px(0.));
@@ -361,12 +361,12 @@ impl Viewer {
         {
             let direction = if distance > px(0.) { 1 } else { -1 };
             if let Some(page) = settings
-                .spread(self.page)
+                .spread(self.reader.page)
                 .checked_add_signed(direction)
                 .map(|spread| spread * settings.columns)
-                .filter(|page| *page < self.pages.len())
+                .filter(|page| *page < self.reader.pages.len())
             {
-                self.document_scroll.last_page_turn = Some(Instant::now());
+                self.reader.document_scroll.last_page_turn = Some(Instant::now());
                 self.navigate_document_page(page, None, cx);
             }
         }
@@ -375,7 +375,7 @@ impl Viewer {
     pub fn document_page(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let prefs = self.reading_prefs();
         let width = self.reader_pane_width(window).max(px(160.));
-        let measured = self.document_scroll.viewport;
+        let measured = self.reader.document_scroll.viewport;
         let height = if measured.height > px(0.) {
             measured.height
         } else {
@@ -385,16 +385,16 @@ impl Viewer {
             viewport: size(width, height),
             columns: if prefs.facing_pages { 2 } else { 1 },
             gap: px(f32::from(prefs.page_spacing)),
-            zoom: self.zoom,
-            fit: self.fit,
+            zoom: self.reader.zoom,
+            fit: self.reader.fit,
             crop: prefs.crop_margins,
             continuous: prefs.continuous,
         };
-        let scroll = &mut self.document_scroll;
+        let scroll = &mut self.reader.document_scroll;
         let old_scale = scroll
             .layout
             .as_ref()
-            .map(|layout| layout.frames[self.page].scale);
+            .map(|layout| layout.frames[self.reader.page].scale);
         let crop_changed = std::mem::take(&mut scroll.crop_changed);
         let rebuild = scroll
             .layout
@@ -402,10 +402,10 @@ impl Viewer {
             .is_none_or(|layout| layout.settings != settings)
             || (settings.crop && crop_changed);
         if rebuild {
-            scroll.layout = Some(DocumentLayout::new(settings, &self.pages, &scroll.crops));
+            scroll.layout = Some(DocumentLayout::new(settings, &self.reader.pages, &scroll.crops));
         }
 
-        let spread = (!settings.continuous).then(|| settings.spread(self.page));
+        let spread = (!settings.continuous).then(|| settings.spread(self.reader.page));
         let spread_changed = scroll.spread != spread;
         if rebuild || spread_changed {
             let layout = scroll.layout.as_ref().unwrap();
@@ -429,14 +429,14 @@ impl Viewer {
                     top
                 }))
                 .collect();
-            let old_position = self.page_list.logical_scroll_top();
-            let item = settings.item(self.page);
-            self.page_list.reset(spread_count);
-            self.page_list.scroll_to(ListOffset {
+            let old_position = self.reader.page_list.logical_scroll_top();
+            let item = settings.item(self.reader.page);
+            self.reader.page_list.reset(spread_count);
+            self.reader.page_list.scroll_to(ListOffset {
                 item_ix: item,
                 offset_in_item: if !spread_changed && old_position.item_ix == item {
                     old_position.offset_in_item
-                        * old_scale.map_or(1., |scale| layout.frames[self.page].scale / scale)
+                        * old_scale.map_or(1., |scale| layout.frames[self.reader.page].scale / scale)
                 } else {
                     px(0.)
                 },
@@ -452,7 +452,7 @@ impl Viewer {
             let offset = hit.as_ref().map_or(px(0.), |hit| {
                 (frame.view_point(hit.x, hit.y).y - px(48.)).max(px(0.))
             });
-            self.page_list.scroll_to(ListOffset {
+            self.reader.page_list.scroll_to(ListOffset {
                 item_ix: settings.item(page),
                 offset_in_item: offset,
             });
@@ -488,7 +488,7 @@ impl Viewer {
             |spread| layout.spread_sizes[spread].width,
         );
         let pages = list(
-            self.page_list.clone(),
+            self.reader.page_list.clone(),
             cx.processor(|this, index, window, cx| this.spread_item(index, window, cx)),
         )
         .w((spread_width + READER_PADDING).max(width))
@@ -502,7 +502,7 @@ impl Viewer {
                     let viewer = viewer.clone();
                     window.on_next_frame(move |_, cx| {
                         let _ = viewer.update(cx, |this, cx| {
-                            this.document_scroll.viewport = bounds.size;
+                            this.reader.document_scroll.viewport = bounds.size;
                             cx.notify();
                         });
                     });
@@ -537,13 +537,13 @@ impl Viewer {
         .absolute()
         .inset_0()
         .size_full();
-        let scrollbar = self.document_scroll.scrollbar(&self.page_list);
+        let scrollbar = self.reader.document_scroll.scrollbar(&self.reader.page_list);
         let mut viewport = div()
             .id("horizontal-pages")
             .size_full()
             .bg(cx.theme().tiles)
             .overflow_x_scroll()
-            .track_scroll(&self.document_scroll.horizontal)
+            .track_scroll(&self.reader.document_scroll.horizontal)
             .child(pages);
         viewport.style().restrict_scroll_to_axis = Some(true);
         let content = div()
@@ -557,7 +557,7 @@ impl Viewer {
                     .inset_0()
                     .child(Scrollbar::new(&scrollbar).scrollbar_show(ScrollbarShow::Always)),
             );
-        let has_selection = self
+        let has_selection = self.reader
             .document_selection
             .is_some_and(|selection| selection.anchor != selection.head);
         self.selection_context_menu(content, has_selection)
@@ -570,13 +570,13 @@ impl Viewer {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let layout = self.document_scroll.layout.as_ref().unwrap();
+        let layout = self.reader.document_scroll.layout.as_ref().unwrap();
         let settings = layout.settings;
-        let spread = self.document_scroll.spread.unwrap_or(item);
+        let spread = self.reader.document_scroll.spread.unwrap_or(item);
         let left = ((settings.viewport.width - layout.spread_sizes[spread].width) / 2.)
             .max(READER_PADDING / 2.);
         let first = spread * settings.columns;
-        let end = (first + settings.columns).min(self.pages.len());
+        let end = (first + settings.columns).min(self.reader.pages.len());
         div()
             .w_full()
             .flex()
@@ -600,7 +600,7 @@ impl Viewer {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let layout = self.document_scroll.layout.as_ref().unwrap();
+        let layout = self.reader.document_scroll.layout.as_ref().unwrap();
         let frame = layout.frames[index];
         let render_width =
             (f32::from(frame.full_size.width) * window.scale_factor()).clamp(64., 4096.) as u32;
@@ -650,7 +650,7 @@ impl Viewer {
             page = page.child(div().p_6().child(format!("Rendering page {}…", index + 1)));
         }
         if let Some(text) = self.request_page_text(index, cx) {
-            if let Some(selection) = self.document_selection {
+            if let Some(selection) = self.reader.document_selection {
                 let range = selection.page_range(index, text.text.len());
                 for rect in text.selection_rects(range) {
                     let origin = frame.view_point(rect.x, rect.y);
@@ -684,23 +684,23 @@ impl Viewer {
                             let offset = down_text.hit_test(point.x, point.y);
                             let _ = down_viewer.update(cx, |this, cx| {
                                 this.focus.focus(window);
-                                this.selecting_text = offset.is_some();
+                                this.reader.selecting_text = offset.is_some();
                                 if let Some(offset) = offset {
                                     let position = TextPosition {
                                         page: index,
                                         offset,
                                     };
                                     let anchor = if event.modifiers.shift {
-                                        this.document_selection.map_or(position, |s| s.anchor)
+                                        this.reader.document_selection.map_or(position, |s| s.anchor)
                                     } else {
                                         position
                                     };
-                                    this.document_selection = Some(TextSelection {
+                                    this.reader.document_selection = Some(TextSelection {
                                         anchor,
                                         head: position,
                                     });
                                 } else {
-                                    this.document_selection = None;
+                                    this.reader.document_selection = None;
                                     this.show_notice("This page has no selectable text.", cx);
                                 }
                                 cx.notify();
@@ -713,14 +713,14 @@ impl Viewer {
                             }
                             let _ = move_viewer.update(cx, |this, cx| {
                                 if event.pressed_button != Some(MouseButton::Left) {
-                                    this.selecting_text = false;
+                                    this.reader.selecting_text = false;
                                 }
-                                if !this.selecting_text || !hitbox.is_hovered(window) {
+                                if !this.reader.selecting_text || !hitbox.is_hovered(window) {
                                     return;
                                 }
                                 let point = frame.document_point(event.position - bounds.origin);
                                 if let Some(offset) = text.hit_test(point.x, point.y)
-                                    && let Some(selection) = &mut this.document_selection
+                                    && let Some(selection) = &mut this.reader.document_selection
                                 {
                                     let head = TextPosition {
                                         page: index,
@@ -736,7 +736,7 @@ impl Viewer {
                         window.on_mouse_event(move |event: &MouseUpEvent, phase, _, cx| {
                             if phase == DispatchPhase::Capture && event.button == MouseButton::Left
                             {
-                                let _ = viewer.update(cx, |this, _| this.selecting_text = false);
+                                let _ = viewer.update(cx, |this, _| this.reader.selecting_text = false);
                             }
                         });
                     },
@@ -796,8 +796,8 @@ impl Viewer {
     }
 
     pub fn clear_document_selection(&mut self) {
-        self.document_selection = None;
-        self.selecting_text = false;
+        self.reader.document_selection = None;
+        self.reader.selecting_text = false;
         self.page_text.clear();
         self.text_pending.clear();
         self.text_errors.clear();
@@ -813,7 +813,7 @@ impl Viewer {
         {
             return None;
         }
-        let document = self.document.clone()?;
+        let document = self.reader.document.clone()?;
         let generation = self.generation;
         self.text_pending.insert(index);
         let worker = cx.background_executor().spawn(async move {
@@ -852,14 +852,14 @@ impl Viewer {
     }
 
     pub fn copy_document_selection(&mut self, cx: &mut Context<Self>) {
-        let Some(selection) = self.document_selection else {
+        let Some(selection) = self.reader.document_selection else {
             return;
         };
         let (start, end) = selection.ordered();
         if start == end {
             return;
         }
-        let Some(document) = self.document.clone() else {
+        let Some(document) = self.reader.document.clone() else {
             return;
         };
         let generation = self.generation;
@@ -889,7 +889,7 @@ impl Viewer {
         cx.spawn(async move |this, cx| {
             let result = worker.await;
             let _ = this.update(cx, |this, cx| {
-                if this.generation != generation || this.document_selection != Some(selection) {
+                if this.generation != generation || this.reader.document_selection != Some(selection) {
                     return;
                 }
                 match result {
@@ -920,9 +920,9 @@ impl Viewer {
         {
             return None;
         }
-        let document = self.document.clone()?;
+        let document = self.reader.document.clone()?;
         self.pending.insert(key);
-        let detect_crop = crop && !self.document_scroll.crops.contains_key(&index);
+        let detect_crop = crop && !self.reader.document_scroll.crops.contains_key(&index);
         let worker = cx.background_executor().spawn(async move {
             let pixels = document
                 .lock()
@@ -953,10 +953,10 @@ impl Viewer {
                     Ok((image, bytes, margins)) => {
                         if let Some(margins) = margins
                             && let std::collections::hash_map::Entry::Vacant(entry) =
-                                this.document_scroll.crops.entry(index)
+                                this.reader.document_scroll.crops.entry(index)
                         {
                             entry.insert(margins);
-                            this.document_scroll.crop_changed |= margins != Margins::default();
+                            this.reader.document_scroll.crop_changed |= margins != Margins::default();
                         }
                         for evicted in this.images.insert(key, image, bytes) {
                             cx.drop_image(evicted, None);

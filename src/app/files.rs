@@ -305,6 +305,10 @@ impl FilesSidebar {
         (self.width(viewport) + DIVIDER_WIDTH) * self.openness
     }
 
+    pub(super) fn refresh_document_highlight(&mut self) {
+        self.highlight_revision += 1;
+    }
+
     pub(super) fn directory(&self) -> Option<&Path> {
         self.history.get(self.history_index).map(PathBuf::as_path)
     }
@@ -521,7 +525,7 @@ impl Viewer {
 
     fn center_active_file(&mut self, cx: &mut Context<Self>) {
         let sidebar = &mut self.files_sidebar;
-        let Some(row) = sidebar.active_row(self.current.as_deref()) else {
+        let Some(row) = sidebar.active_row(self.reader.current.as_deref()) else {
             sidebar.reset_centering();
             return;
         };
@@ -583,7 +587,7 @@ impl Viewer {
         }
         self.files_sidebar
             .contents
-            .neighbor(self.current.as_deref(), direction)
+            .neighbor(self.reader.current.as_deref(), direction)
     }
 
     pub(super) fn watch_folder(&mut self, cx: &mut Context<Self>) {
@@ -596,7 +600,7 @@ impl Viewer {
                     this.files_sidebar.directory().map(|path| {
                         (
                             path.to_path_buf(),
-                            this.current.clone(),
+                            this.reader.current.clone(),
                             this.files_sidebar.revision,
                         )
                     })
@@ -614,7 +618,7 @@ impl Viewer {
                 if this
                     .update(cx, |this, cx| {
                         if this.files_sidebar.revision == revision
-                            && this.current == current
+                            && this.reader.current == current
                             && this.files_sidebar.contents != contents
                         {
                             this.files_sidebar.contents = contents;
@@ -649,7 +653,7 @@ impl Viewer {
         let allow_document = entered.is_some();
         self.files_path.submitted = entered;
         self.files_sidebar.revision += 1;
-        let current = self.current.clone();
+        let current = self.reader.current.clone();
         let worker = cx.background_executor().spawn(async move {
             let path = path.canonicalize()?;
             if allow_document && path.is_file() {
@@ -1266,7 +1270,7 @@ impl Viewer {
                 .map(str::to_ascii_uppercase)
                 .unwrap_or_else(|| "File".to_owned())
         };
-        let selected = !directory && self.current.as_deref() == Some(path);
+        let selected = !directory && self.reader.current.as_deref() == Some(path);
         let tone = match kind.as_str() {
             "Folder" => cx.theme().yellow,
             "PDF" => cx.theme().red,
@@ -1353,7 +1357,7 @@ impl Viewer {
                     this.focus.focus(window);
                     if directory {
                         this.browse_folder(path.clone(), None, cx);
-                    } else if this.current.as_ref() != Some(&path) || this.loading {
+                    } else if this.reader.current.as_ref() != Some(&path) || this.loading {
                         this.open_path(path.clone(), cx);
                     } else {
                         this.files_sidebar.reset_centering();
