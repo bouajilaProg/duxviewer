@@ -45,6 +45,17 @@ pub struct PagePixels {
     pub width: u32,
     pub height: u32,
     pub rgba: Vec<u8>,
+    pub links: Vec<PageLink>,
+}
+
+#[derive(Clone, Copy)]
+pub struct PageLink {
+    pub target: usize,
+    // The clickable bounds as fractions of the rendered bitmap, from its top left.
+    pub left: f32,
+    pub top: f32,
+    pub right: f32,
+    pub bottom: f32,
 }
 
 /// A search rectangle in page coordinates, measured from the top left.

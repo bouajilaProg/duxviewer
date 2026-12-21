@@ -185,7 +185,9 @@ pub struct Viewer {
     pub focus: FocusHandle,
     pub page: usize,
     pub zoom: f32,
-    pub images: crate::core::cache::ByteCache<(u64, usize, u32), Arc<RenderImage>>,
+    pub(crate) images:
+        crate::core::cache::ByteCache<(u64, usize, u32), crate::pages::document::RenderedPage>,
+    pub(crate) linked_page_preview: Option<usize>,
     pub pending: std::collections::HashSet<(u64, usize, u32)>,
     pub render_errors: std::collections::HashMap<(u64, usize, u32), String>,
     pub page_list: ListState,
@@ -250,6 +252,7 @@ impl Viewer {
             page: 0,
             zoom: 1.0,
             images: crate::core::cache::ByteCache::new(96 * 1024 * 1024),
+            linked_page_preview: None,
             pending: Default::default(),
             render_errors: Default::default(),
             page_list: ListState::new(0, ListAlignment::Top, px(300.)),
@@ -503,14 +506,15 @@ impl Viewer {
     }
     pub(crate) fn home(&mut self, cx: &mut Context<Self>) {
         self.text_reader = None;
+        self.linked_page_preview = None;
         self.clear_document_selection();
         self.save_position();
         self.search.cancel();
         self.pages.clear();
         self.sheets.clear();
         self.format = None;
-        for image in self.images.clear() {
-            cx.drop_image(image, None);
+        for page in self.images.clear() {
+            cx.drop_image(page.image, None);
         }
         self.generation += 1;
         self.load_task = None;
@@ -627,6 +631,7 @@ impl Viewer {
                 this.loading = false;
                 match result {
                     Ok((document, path, files, saved, revision, text_reader)) => {
+                        this.linked_page_preview = None;
                         this.clear_document_selection();
                         this.search.cancel();
                         this.generation += 1;
@@ -646,8 +651,8 @@ impl Viewer {
                         this.grid_scroll = UniformListScrollHandle::new();
                         this.selection = None;
                         this.selected_text.clear();
-                        for image in this.images.clear() {
-                            cx.drop_image(image, None);
+                        for page in this.images.clear() {
+                            cx.drop_image(page.image, None);
                         }
                         this.text_scroll = ScrollHandle::new();
                         this.text_preview = document.plain_text().map(|text| {
@@ -793,6 +798,10 @@ impl Render for Viewer {
                 cx.notify();
             }))
             .on_action(cx.listener(|this, _: &Dismiss, window, cx| {
+                if this.linked_page_preview.take().is_some() {
+                    cx.notify();
+                    return;
+                }
                 this.document_selection = None;
                 this.selecting_text = false;
                 this.clear_search(window, cx);

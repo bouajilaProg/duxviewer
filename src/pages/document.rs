@@ -1,6 +1,6 @@
 use crate::app::Viewer;
-use crate::core::document::PageSize;
 use crate::core::document::text::{PageText, TextPosition, TextSelection};
+use crate::core::document::{PageLink, PageSize};
 use gpui::{prelude::*, *};
 use gpui_component::{
     ActiveTheme,
@@ -12,6 +12,12 @@ use std::{cell::Cell, rc::Rc, sync::Arc};
 const PAGE_PADDING: Pixels = px(12.);
 const PAGE_GAP: Pixels = px(8.);
 const PAGE_LABEL_HEIGHT: Pixels = px(20.);
+
+#[derive(Clone)]
+pub(crate) struct RenderedPage {
+    pub(crate) image: Arc<RenderImage>,
+    links: Arc<[PageLink]>,
+}
 
 fn page_image_height(width: u32, size: &PageSize) -> Pixels {
     px(width as f32 * size.height / size.width)
@@ -222,12 +228,75 @@ impl Viewer {
                     .absolute()
                     .inset_0()
                     .child(Scrollbar::new(&scrollbar).scrollbar_show(ScrollbarShow::Always)),
-            );
+            )
+            .children(self.render_linked_page_preview(content_width, window, cx));
         let has_selection = self
             .document_selection
             .is_some_and(|selection| selection.anchor != selection.head);
         self.selection_context_menu(content, has_selection)
             .into_any_element()
+    }
+
+    fn render_linked_page_preview(
+        &mut self,
+        content_width: f32,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let index = self.linked_page_preview?;
+        let size = self.pages.get(index)?;
+        let aspect = size.width / size.height;
+        let width_limit = (content_width * 0.45).clamp(120., 280.);
+        let height_limit =
+            (f32::from(self.page_list.viewport_bounds().size.height) * 0.45).clamp(72., 320.);
+        let width = width_limit.min(height_limit * aspect);
+        let height = height_limit.min(width_limit / aspect);
+        let render_width = (width * window.scale_factor()).clamp(64., 4096.) as u32;
+        let rendered = self.request_page(index, render_width, cx);
+        let key = (self.generation, index, render_width);
+        let body = div().w(px(width_limit)).flex().justify_center();
+        let body = if let Some(page) = rendered {
+            body.child(img(page.image).w(px(width)).h(px(height)).bg(white()))
+        } else if self.render_errors.contains_key(&key) {
+            body.child("Cannot render the linked page.")
+        } else {
+            body.child("Rendering preview…")
+        };
+        Some(
+            div()
+                .id("linked-page-preview")
+                .block_mouse_except_scroll()
+                .absolute()
+                .left_3()
+                .bottom_3()
+                .p_2()
+                .flex()
+                .flex_col()
+                .gap_2()
+                .rounded_md()
+                .border_1()
+                .border_color(cx.theme().border)
+                .bg(cx.theme().background)
+                .shadow_md()
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .gap_2()
+                        .child(format!("Page {} preview", index + 1))
+                        .child(
+                            Button::new("close-linked-page-preview")
+                                .label("Close")
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.linked_page_preview = None;
+                                    cx.notify();
+                                })),
+                        ),
+                )
+                .child(body)
+                .into_any_element(),
+        )
     }
 
     fn page_item(
@@ -243,7 +312,7 @@ impl Viewer {
         let height = page_image_height(self.page_width, &size);
         let render_width = (width * window.scale_factor()).clamp(64., 4096.) as u32;
         let key = (self.generation, index, render_width);
-        let image = self.request_page(index, render_width, cx).or_else(|| {
+        let rendered = self.request_page(index, render_width, cx).or_else(|| {
             if self.render_errors.contains_key(&key) {
                 return None;
             }
@@ -253,12 +322,16 @@ impl Viewer {
                 })
         });
         let mut page = div()
+            .id(("page-image", index))
+            .relative()
             .w(px(width))
             .h(height)
             .bg(cx.theme().background)
             .flex_none();
-        if let Some(image) = image {
-            page = page.bg(white()).child(img(image).size_full());
+        if let Some(rendered) = &rendered {
+            page = page
+                .bg(white())
+                .child(img(rendered.image.clone()).size_full());
         } else if let Some(error) = self.render_errors.get(&key) {
             page = page.child(
                 div()
@@ -392,6 +465,34 @@ impl Viewer {
                         .w(px(rect.width * scale))
                         .h(px(rect.height * scale))
                         .bg(cx.theme().warning.opacity(0.4)),
+                );
+            }
+        }
+        if let Some(rendered) = rendered {
+            for (link_index, link) in rendered.links.iter().enumerate() {
+                let target = link.target;
+                page = page.child(
+                    div()
+                        .id(("internal-link", link_index))
+                        .absolute()
+                        .left(px(link.left * width))
+                        .top(height * link.top)
+                        .w(px((link.right - link.left) * width))
+                        .h(height * (link.bottom - link.top))
+                        .cursor_pointer()
+                        .on_click(cx.listener(move |this, event: &ClickEvent, _, cx| {
+                            if let ClickEvent::Mouse(event) = event
+                                && (event.up.button != MouseButton::Left
+                                    || event.down.modifiers.modified()
+                                    || event.up.modifiers.modified()
+                                    || (event.up.position - event.down.position).magnitude() > 4.)
+                            {
+                                return;
+                            }
+                            this.linked_page_preview = Some(target);
+                            cx.stop_propagation();
+                            cx.notify();
+                        })),
                 );
             }
         }
@@ -533,12 +634,12 @@ impl Viewer {
         .detach();
     }
 
-    pub fn request_page(
+    fn request_page(
         &mut self,
         index: usize,
         width: u32,
         cx: &mut Context<Self>,
-    ) -> Option<Arc<RenderImage>> {
+    ) -> Option<RenderedPage> {
         let key = (self.generation, index, width);
         if let Some(image) = self.images.get(&key) {
             return Some(image);
@@ -562,9 +663,12 @@ impl Viewer {
             }
             let buffer = image::RgbaImage::from_raw(pixels.width, pixels.height, rgba)
                 .ok_or_else(|| anyhow::anyhow!("Engine returned invalid pixels"))?;
-            let bytes = buffer.len();
+            let bytes = buffer.len() + pixels.links.len() * std::mem::size_of::<PageLink>();
             anyhow::Ok((
-                Arc::new(RenderImage::new(vec![image::Frame::new(buffer)])),
+                RenderedPage {
+                    image: Arc::new(RenderImage::new(vec![image::Frame::new(buffer)])),
+                    links: pixels.links.into(),
+                },
                 bytes,
             ))
         });
@@ -578,7 +682,7 @@ impl Viewer {
                 match result {
                     Ok((image, bytes)) => {
                         for evicted in this.images.insert(key, image, bytes) {
-                            cx.drop_image(evicted, None);
+                            cx.drop_image(evicted.image, None);
                         }
                     }
                     Err(error) => {

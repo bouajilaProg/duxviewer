@@ -1,5 +1,5 @@
 use crate::core::document::text::PageText;
-use crate::core::document::{PagePixels, PageSize, SearchRect};
+use crate::core::document::{PageLink, PagePixels, PageSize, SearchRect};
 use anyhow::{Context, Result, anyhow, ensure};
 use pdfium_render::prelude::*;
 use std::{
@@ -141,6 +141,64 @@ enum Request {
     SelectionText(usize, mpsc::Sender<Result<PageText>>),
     Search(usize, String, mpsc::Sender<Result<Vec<SearchRect>>>),
 }
+
+fn page_links(
+    page: &PdfPage<'_>,
+    page_count: usize,
+    config: &PdfRenderConfig,
+    width: u32,
+    height: u32,
+) -> Vec<PageLink> {
+    page.annotations()
+        .iter()
+        .filter_map(|annotation| {
+            let annotation = annotation.as_link_annotation()?;
+            if annotation.is_hidden()
+                || annotation.is_printable_but_not_viewable()
+                || annotation.is_read_only()
+            {
+                return None;
+            }
+            let link = annotation.link().ok()?;
+            let action = link.action();
+            let destination = match &action {
+                Some(action) => action.as_local_destination_action()?.destination().ok()?,
+                None => link.destination()?,
+            };
+            let target = usize::try_from(destination.page_index().ok()?).ok()?;
+            if target >= page_count {
+                return None;
+            }
+            let rect = link.rect().ok()?;
+            if ![rect.left(), rect.right(), rect.top(), rect.bottom()]
+                .iter()
+                .all(|point| point.value.is_finite())
+            {
+                return None;
+            }
+            let (x1, y1) = page
+                .points_to_pixels(rect.left(), rect.top(), config)
+                .ok()?;
+            let (x2, y2) = page
+                .points_to_pixels(rect.right(), rect.bottom(), config)
+                .ok()?;
+            let fraction =
+                |position: i32, extent: u32| (position as f32 / extent as f32).clamp(0., 1.);
+            let left = fraction(x1.min(x2), width);
+            let right = fraction(x1.max(x2), width);
+            let top = fraction(y1.min(y2), height);
+            let bottom = fraction(y1.max(y2), height);
+            (right > left && bottom > top).then_some(PageLink {
+                target,
+                left,
+                top,
+                right,
+                bottom,
+            })
+        })
+        .collect()
+}
+
 pub struct PdfDocument {
     requests: mpsc::Sender<Request>,
     pub pages: Vec<PageSize>,
@@ -211,20 +269,25 @@ impl PdfDocument {
                         })
                         .collect();
                     ensure!(!pages.is_empty(), "PDF contains no pages");
+                    let page_count = pages.len();
                     let _ = ready.send(Ok(pages));
                     while let Ok(request) = receiver.recv() {
                         match request {
                             Request::Render(index, width, reply) => {
                                 let result = (|| {
                                     let page = doc.pages().get(i32::try_from(index)?)?;
-                                    let bitmap = page.render_with_config(
-                                        &PdfRenderConfig::new()
-                                            .set_target_width(width.clamp(64, 4096) as i32),
-                                    )?;
+                                    let config = PdfRenderConfig::new()
+                                        .set_target_width(width.clamp(64, 4096) as i32);
+                                    let bitmap = page.render_with_config(&config)?;
+                                    let width = bitmap.width() as u32;
+                                    let height = bitmap.height() as u32;
                                     Ok(PagePixels {
-                                        width: bitmap.width() as u32,
-                                        height: bitmap.height() as u32,
+                                        width,
+                                        height,
                                         rgba: bitmap.as_rgba_bytes(),
+                                        links: page_links(
+                                            &page, page_count, &config, width, height,
+                                        ),
                                     })
                                 })();
                                 let _ = reply.send(result);
@@ -342,6 +405,24 @@ impl PdfDocument {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[ignore = "requires bundled PDFium"]
+    fn renders_only_resolvable_internal_links() {
+        let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/linked-pages.pdf");
+        let document = PdfDocument::open(&fixture).unwrap();
+        for width in [300, 900] {
+            let page = document.render(0, width).unwrap();
+            assert_eq!(page.links.len(), 2);
+            for link in &page.links {
+                assert_eq!(link.target, 1);
+                assert!((link.left - 69. / 595.).abs() < 0.004);
+            }
+            assert!((page.links[0].top - (842. - 550.) / 842.).abs() < 0.004);
+            assert!((page.links[1].top - (842. - 500.) / 842.).abs() < 0.004);
+        }
+        assert!(document.render(1, 240).unwrap().links.is_empty());
+    }
 
     #[test]
     fn selection_follows_visible_lines_when_pdf_draw_order_differs() {
