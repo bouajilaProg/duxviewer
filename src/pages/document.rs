@@ -1,205 +1,543 @@
-use crate::app::Viewer;
-use crate::core::document::PageSize;
+use crate::app::{Viewer, settings::ZoomMode};
 use crate::core::document::text::{PageText, TextPosition, TextSelection};
+use crate::core::document::{PagePixels, PageSize, SearchRect};
 use gpui::{prelude::*, *};
 use gpui_component::{
     ActiveTheme,
     button::Button,
     scroll::{Scrollbar, ScrollbarHandle, ScrollbarShow},
 };
-use std::{cell::Cell, rc::Rc, sync::Arc};
+use std::{
+    cell::Cell,
+    collections::HashMap,
+    rc::Rc,
+    sync::Arc,
+    time::{Duration, Instant},
+};
+
+pub(crate) type PageRenderKey = (u64, usize, u32, bool);
 
 const PAGE_PADDING: Pixels = px(12.);
-const PAGE_GAP: Pixels = px(8.);
+const PAGE_LABEL_GAP: Pixels = px(8.);
 const PAGE_LABEL_HEIGHT: Pixels = px(20.);
+const READER_PADDING: Pixels = px(48.);
+const CUSTOM_ZOOM_WIDTH: f32 = 720.;
 
-fn page_image_height(width: u32, size: &PageSize) -> Pixels {
-    px(width as f32 * size.height / size.width)
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct Margins {
+    left: f32,
+    top: f32,
+    right: f32,
+    bottom: f32,
 }
 
-#[derive(Clone, Default)]
+impl Margins {
+    fn detect(pixels: &PagePixels) -> Self {
+        let (width, height) = (pixels.width as usize, pixels.height as usize);
+        if width == 0
+            || height == 0
+            || width
+                .checked_mul(height)
+                .and_then(|area| area.checked_mul(4))
+                != Some(pixels.rgba.len())
+        {
+            return Self::default();
+        }
+
+        let mut left = width;
+        let mut top = height;
+        let mut right = 0;
+        let mut bottom = 0;
+        for (y, row) in pixels.rgba.chunks_exact(width * 4).enumerate() {
+            for (x, pixel) in row.chunks_exact(4).enumerate() {
+                // Ignore nearly white pixels and fully transparent pixels.
+                if pixel[3] > 0 && pixel[..3].iter().any(|channel| *channel < 250) {
+                    left = left.min(x);
+                    top = top.min(y);
+                    right = right.max(x + 1);
+                    bottom = bottom.max(y + 1);
+                }
+            }
+        }
+
+        if left >= right || top >= bottom {
+            return Self::default();
+        }
+        // Keep a border around content and avoid extreme zoom on nearly blank pages.
+        let x_padding = (width / 32).max(2);
+        let y_padding = (height / 32).max(2);
+        let center_x = left + (right - left) / 2;
+        let center_y = top + (bottom - top) / 2;
+        Self {
+            left: left
+                .saturating_sub(x_padding)
+                .min(center_x.saturating_sub(width / 8)) as f32
+                / width as f32,
+            top: top
+                .saturating_sub(y_padding)
+                .min(center_y.saturating_sub(height / 8)) as f32
+                / height as f32,
+            right: width.saturating_sub((right + x_padding).max(center_x + width / 8)) as f32
+                / width as f32,
+            bottom: height.saturating_sub((bottom + y_padding).max(center_y + height / 8)) as f32
+                / height as f32,
+        }
+    }
+
+    fn size(self, size: &PageSize) -> PageSize {
+        PageSize {
+            width: size.width * (1. - self.left - self.right),
+            height: size.height * (1. - self.top - self.bottom),
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+struct PageFrame {
+    scale: f32,
+    size: Size<Pixels>,
+    full_size: Size<Pixels>,
+    origin: Point<Pixels>,
+}
+
+impl PageFrame {
+    fn new(size: &PageSize, margins: Margins, scale: f32) -> Self {
+        let full_size = gpui::size(px(size.width * scale), px(size.height * scale));
+        let cropped = margins.size(size);
+        Self {
+            scale,
+            size: gpui::size(px(cropped.width * scale), px(cropped.height * scale)),
+            full_size,
+            origin: point(
+                full_size.width * margins.left,
+                full_size.height * margins.top,
+            ),
+        }
+    }
+
+    fn view_point(self, x: f32, y: f32) -> Point<Pixels> {
+        point(px(x * self.scale), px(y * self.scale)) - self.origin
+    }
+
+    fn document_point(self, point: Point<Pixels>) -> Point<f32> {
+        let point = point + self.origin;
+        gpui::point(
+            f32::from(point.x) / self.scale,
+            f32::from(point.y) / self.scale,
+        )
+    }
+}
+
+#[derive(Clone, Copy, PartialEq)]
+struct LayoutSettings {
+    viewport: Size<Pixels>,
+    columns: usize,
+    gap: Pixels,
+    zoom: f32,
+    fit: ZoomMode,
+    crop: bool,
+    continuous: bool,
+}
+
+impl LayoutSettings {
+    fn item_count(self, page_count: usize) -> usize {
+        page_count.div_ceil(self.columns)
+    }
+
+    fn spread(self, page: usize) -> usize {
+        page / self.columns
+    }
+
+    fn item(self, page: usize) -> usize {
+        if self.continuous {
+            self.spread(page)
+        } else {
+            0
+        }
+    }
+}
+
+struct DocumentLayout {
+    settings: LayoutSettings,
+    frames: Vec<PageFrame>,
+    spread_sizes: Vec<Size<Pixels>>,
+}
+
+impl DocumentLayout {
+    fn new(settings: LayoutSettings, pages: &[PageSize], crops: &HashMap<usize, Margins>) -> Self {
+        let mut frames = Vec::with_capacity(pages.len());
+        let mut spread_sizes = Vec::with_capacity(settings.item_count(pages.len()));
+        let reference_scale = CUSTOM_ZOOM_WIDTH / pages[0].width;
+        let available_height =
+            (settings.viewport.height - PAGE_PADDING * 2. - PAGE_LABEL_HEIGHT - PAGE_LABEL_GAP)
+                .max(px(64.));
+        for (spread, pages) in pages.chunks(settings.columns).enumerate() {
+            let gap = settings.gap * (pages.len() - 1) as f32;
+            let available_width = (settings.viewport.width - READER_PADDING - gap).max(px(64.));
+            let margins = |index| {
+                if settings.crop {
+                    crops
+                        .get(&(spread * settings.columns + index))
+                        .copied()
+                        .unwrap_or_default()
+                } else {
+                    Margins::default()
+                }
+            };
+            let (width, height) = pages.iter().enumerate().fold(
+                (0.0_f32, 0.0_f32),
+                |(width, height), (index, size)| {
+                    let cropped = margins(index).size(size);
+                    (width + cropped.width, height.max(cropped.height))
+                },
+            );
+            let fit_width = f32::from(available_width) / width;
+            let scale = match settings.fit {
+                ZoomMode::FitWidth => fit_width,
+                ZoomMode::FitPage => fit_width.min(f32::from(available_height) / height),
+                ZoomMode::ActualSize => 96. / 72.,
+                ZoomMode::Custom => reference_scale * settings.zoom,
+            };
+            frames.extend(
+                pages
+                    .iter()
+                    .enumerate()
+                    .map(|(index, size)| PageFrame::new(size, margins(index), scale)),
+            );
+            spread_sizes.push(gpui::size(px(width * scale) + gap, px(height * scale)));
+        }
+        Self {
+            settings,
+            frames,
+            spread_sizes,
+        }
+    }
+}
+
+#[derive(Default)]
 pub(crate) struct DocumentScroll {
     horizontal: ScrollHandle,
-    page_starts: Rc<[Pixels]>,
-    scrollbar_page: Rc<Cell<Option<usize>>>,
+    starts: Rc<[Pixels]>,
+    scroll_item: Rc<Cell<Option<usize>>>,
+    layout: Option<DocumentLayout>,
+    spread: Option<usize>,
+    viewport: Size<Pixels>,
+    crops: HashMap<usize, Margins>,
+    crop_changed: bool,
+    navigation: Option<(usize, Option<SearchRect>)>,
+    last_page_turn: Option<Instant>,
 }
 
 impl DocumentScroll {
-    fn update_page_starts(&mut self, pages: &[PageSize], width: u32) {
-        // The list measures nearby pages only. Use page geometry so the thumb
-        // can reach pages that have never been laid out.
-        let mut top = px(0.);
-        self.page_starts = std::iter::once(top)
-            .chain(pages.iter().map(|page| {
-                top += page_image_height(width, page)
-                    + PAGE_PADDING * 2.
-                    + PAGE_GAP
-                    + PAGE_LABEL_HEIGHT;
-                top
-            }))
-            .collect();
-    }
-
-    pub(crate) fn take_scrollbar_page(&self) -> Option<usize> {
-        self.scrollbar_page.take()
+    fn scrollbar(&self, pages: &ListState) -> DocumentScrollbarHandle {
+        DocumentScrollbarHandle {
+            horizontal: self.horizontal.clone(),
+            starts: self.starts.clone(),
+            scroll_item: self.scroll_item.clone(),
+            pages: pages.clone(),
+        }
     }
 }
 
 #[derive(Clone)]
 struct DocumentScrollbarHandle {
-    scroll: DocumentScroll,
+    horizontal: ScrollHandle,
+    starts: Rc<[Pixels]>,
+    scroll_item: Rc<Cell<Option<usize>>>,
     pages: ListState,
+}
+
+impl DocumentScrollbarHandle {
+    fn max_y(&self) -> Pixels {
+        (self.content_size().height - self.pages.viewport_bounds().size.height).max(px(0.))
+    }
 }
 
 impl ScrollbarHandle for DocumentScrollbarHandle {
     fn offset(&self) -> Point<Pixels> {
         let top = self.pages.logical_scroll_top();
-        let start = self.scroll.page_starts[top.item_ix.min(self.scroll.page_starts.len() - 1)];
-        let max_y =
-            (self.content_size().height - self.pages.viewport_bounds().size.height).max(px(0.));
+        let start = self
+            .starts
+            .get(top.item_ix)
+            .copied()
+            .unwrap_or_else(|| self.content_size().height);
         point(
-            self.scroll.horizontal.offset().x,
-            -(start + top.offset_in_item).min(max_y),
+            self.horizontal.offset().x,
+            -(start + top.offset_in_item).min(self.max_y()),
         )
     }
 
     fn set_offset(&self, offset: Point<Pixels>) {
         let previous = self.offset();
         if offset.x != previous.x {
-            self.scroll.horizontal.set_offset(point(offset.x, px(0.)));
+            self.horizontal.set_offset(point(offset.x, px(0.)));
         }
-        if offset.y != previous.y {
-            let starts = &self.scroll.page_starts;
-            let top = -offset.y;
-            let page = starts
+        let top = (-offset.y).clamp(px(0.), self.max_y());
+        if top != -previous.y && self.starts.len() > 1 {
+            let item = self
+                .starts
                 .partition_point(|start| *start <= top)
                 .saturating_sub(1)
-                .min(starts.len() - 2);
+                .min(self.starts.len() - 2);
             self.pages.scroll_to(ListOffset {
-                item_ix: page,
-                offset_in_item: top - starts[page],
+                item_ix: item,
+                offset_in_item: top - self.starts[item],
             });
-            self.scroll.scrollbar_page.set(Some(page));
+            self.scroll_item.set(Some(item));
         }
     }
 
     fn content_size(&self) -> Size<Pixels> {
         size(
-            self.scroll.horizontal.content_size().width,
-            self.scroll.page_starts.last().copied().unwrap_or_default(),
+            self.horizontal.content_size().width,
+            self.starts.last().copied().unwrap_or_default(),
         )
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{DocumentScroll, DocumentScrollbarHandle, PageSize, ScrollbarHandle};
-    use gpui::{ListAlignment, ListState, point, px};
-
-    #[test]
-    fn document_scrollbar_reaches_unmeasured_pages_without_panning_sideways() {
-        let mut scroll = DocumentScroll::default();
-        scroll.update_page_starts(
-            &[
-                PageSize {
-                    width: 600.,
-                    height: 800.,
-                },
-                PageSize {
-                    width: 600.,
-                    height: 400.,
-                },
-            ],
-            600,
-        );
-        let handle = DocumentScrollbarHandle {
-            scroll,
-            pages: ListState::new(2, ListAlignment::Top, px(0.)),
-        };
-        assert_eq!(handle.content_size().height, px(1304.));
-
-        handle.set_offset(point(px(-30.), px(0.)));
-        assert_eq!(handle.pages.logical_scroll_top().item_ix, 0);
-        assert_eq!(handle.scroll.take_scrollbar_page(), None);
-
-        handle.set_offset(point(px(-30.), px(-900.)));
-        let top = handle.pages.logical_scroll_top();
-        assert_eq!(top.item_ix, 1);
-        assert_eq!(top.offset_in_item, px(48.));
-        assert_eq!(handle.offset(), point(px(-30.), px(-900.)));
-        assert_eq!(handle.scroll.take_scrollbar_page(), Some(1));
     }
 }
 
 impl Viewer {
-    pub fn document_page(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        let Some(size) = self.pages.get(self.page).cloned() else {
-            return div().p_8().child("No pages to display.").into_any_element();
+    pub(crate) fn sync_document_scroll(&mut self) {
+        let Some(item) = self.document_scroll.scroll_item.take() else {
+            return;
         };
-        let content_width = f32::from(self.reader_pane_width(window)).max(160.);
-        let available_width = (content_width - 48.).max(112.);
-        let viewport_height = f32::from(self.page_list.viewport_bounds().size.height);
-        let available_height = if viewport_height > 0. {
-            viewport_height - 64.
-        } else {
-            f32::from(window.viewport_size().height) - 320.
+        let Some(layout) = &self.document_scroll.layout else {
+            return;
+        };
+        let settings = layout.settings;
+        if settings.continuous && settings.item(self.page) != item {
+            self.page = (item * settings.columns).min(self.pages.len().saturating_sub(1));
         }
-        .max(64.);
-        let display_width = match self.fit {
-            1 => available_width,
-            2 => available_width.min(available_height * size.width / size.height),
-            _ => 720. * self.zoom,
+    }
+
+    pub(crate) fn navigate_document_page(
+        &mut self,
+        page: usize,
+        hit: Option<&SearchRect>,
+        cx: &mut Context<Self>,
+    ) {
+        if page < self.pages.len() {
+            self.document_scroll.scroll_item.take();
+            self.page = page;
+            self.document_scroll.navigation = Some((page, hit.cloned()));
+            cx.notify();
+        }
+    }
+
+    pub(crate) fn effective_document_zoom(&self) -> f32 {
+        if self.fit == ZoomMode::Custom {
+            return self.zoom;
+        }
+        match (self.document_scroll.layout.as_ref(), self.pages.first()) {
+            (Some(layout), Some(first)) if layout.settings.fit == self.fit => {
+                layout.frames[self.page].scale * first.width / CUSTOM_ZOOM_WIDTH
+            }
+            _ => self.zoom,
+        }
+    }
+
+    pub(crate) fn scroll_paginated(
+        &mut self,
+        distance: Pixels,
+        wheel: bool,
+        cx: &mut Context<Self>,
+    ) {
+        let scroll = &self.document_scroll;
+        let Some(layout) = &scroll.layout else { return };
+        let settings = layout.settings;
+        let scrollbar = scroll.scrollbar(&self.page_list);
+        let offset = scrollbar.offset();
+        let next_y = (offset.y - distance * self.reading_prefs().scroll_factor())
+            .clamp(-scrollbar.max_y(), px(0.));
+        if next_y != offset.y {
+            scrollbar.set_offset(point(offset.x, next_y));
+            self.sync_document_scroll();
+            cx.notify();
+        } else if !settings.continuous
+            && distance != px(0.)
+            && (!wheel
+                || scroll
+                    .last_page_turn
+                    .is_none_or(|last| last.elapsed() >= Duration::from_millis(220)))
+        {
+            let direction = if distance > px(0.) { 1 } else { -1 };
+            if let Some(page) = settings
+                .spread(self.page)
+                .checked_add_signed(direction)
+                .map(|spread| spread * settings.columns)
+                .filter(|page| *page < self.pages.len())
+            {
+                self.document_scroll.last_page_turn = Some(Instant::now());
+                self.navigate_document_page(page, None, cx);
+            }
+        }
+    }
+
+    pub fn document_page(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let prefs = self.reading_prefs();
+        let width = self.reader_pane_width(window).max(px(160.));
+        let measured = self.document_scroll.viewport;
+        let height = if measured.height > px(0.) {
+            measured.height
+        } else {
+            (window.viewport_size().height - px(200.)).max(px(64.))
         };
-        self.zoom = display_width / 720.;
-        let width = (display_width as u32).max(1);
-        if self.page_width != width {
-            let position = self.page_list.logical_scroll_top();
-            let offset = if self.page_width > 0 && position.item_ix == self.page {
-                position.offset_in_item * (width as f32 / self.page_width as f32)
-            } else {
-                px(0.)
-            };
-            self.page_width = width;
-            self.document_scroll.update_page_starts(&self.pages, width);
-            self.page_list.reset(self.pages.len());
+        let settings = LayoutSettings {
+            viewport: size(width, height),
+            columns: if prefs.facing_pages { 2 } else { 1 },
+            gap: px(f32::from(prefs.page_spacing)),
+            zoom: self.zoom,
+            fit: self.fit,
+            crop: prefs.crop_margins,
+            continuous: prefs.continuous,
+        };
+        let scroll = &mut self.document_scroll;
+        let old_scale = scroll
+            .layout
+            .as_ref()
+            .map(|layout| layout.frames[self.page].scale);
+        let crop_changed = std::mem::take(&mut scroll.crop_changed);
+        let rebuild = scroll
+            .layout
+            .as_ref()
+            .is_none_or(|layout| layout.settings != settings)
+            || (settings.crop && crop_changed);
+        if rebuild {
+            scroll.layout = Some(DocumentLayout::new(settings, &self.pages, &scroll.crops));
+        }
+
+        let spread = (!settings.continuous).then(|| settings.spread(self.page));
+        let spread_changed = scroll.spread != spread;
+        if rebuild || spread_changed {
+            let layout = scroll.layout.as_ref().unwrap();
+            let sizes = spread.map_or(layout.spread_sizes.as_slice(), |spread| {
+                &layout.spread_sizes[spread..=spread]
+            });
+            let spread_count = sizes.len();
+            let heights = sizes.iter().map(|size| size.height);
+            let mut top = px(0.);
+            scroll.starts = std::iter::once(top)
+                .chain(heights.map(|height| {
+                    top += height
+                        + PAGE_PADDING * 2.
+                        + PAGE_LABEL_HEIGHT
+                        + PAGE_LABEL_GAP
+                        + if settings.continuous {
+                            settings.gap
+                        } else {
+                            px(0.)
+                        };
+                    top
+                }))
+                .collect();
+            let old_position = self.page_list.logical_scroll_top();
+            let item = settings.item(self.page);
+            self.page_list.reset(spread_count);
             self.page_list.scroll_to(ListOffset {
-                item_ix: self.page,
+                item_ix: item,
+                offset_in_item: if !spread_changed && old_position.item_ix == item {
+                    old_position.offset_in_item
+                        * old_scale.map_or(1., |scale| layout.frames[self.page].scale / scale)
+                } else {
+                    px(0.)
+                },
+            });
+            if spread_changed {
+                scroll.horizontal.set_offset(point(px(0.), px(0.)));
+            }
+            scroll.spread = spread;
+        }
+        let layout = scroll.layout.as_ref().unwrap();
+        if let Some((page, hit)) = scroll.navigation.take() {
+            let frame = layout.frames[page];
+            let offset = hit.as_ref().map_or(px(0.), |hit| {
+                (frame.view_point(hit.x, hit.y).y - px(48.)).max(px(0.))
+            });
+            self.page_list.scroll_to(ListOffset {
+                item_ix: settings.item(page),
                 offset_in_item: offset,
             });
+            if let Some(hit) = hit {
+                let first = settings.spread(page) * settings.columns;
+                let spread_x = ((width - layout.spread_sizes[settings.spread(page)].width) / 2.)
+                    .max(READER_PADDING / 2.);
+                let preceding_width: Pixels = layout.frames[first..page]
+                    .iter()
+                    .fold(px(0.), |width, frame| {
+                        width + frame.size.width + settings.gap
+                    });
+                let x = spread_x + preceding_width + frame.view_point(hit.x, hit.y).x;
+                let adjustment = scroll.horizontal.offset().x;
+                if x + adjustment < px(0.) || x + adjustment > width - px(40.) {
+                    let max_x = (layout.spread_sizes[settings.spread(page)].width + READER_PADDING
+                        - width)
+                        .max(px(0.));
+                    scroll
+                        .horizontal
+                        .set_offset(point((-x + px(48.)).clamp(-max_x, px(0.)), px(0.)));
+                }
+            }
         }
+        let spread_width = spread.map_or_else(
+            || {
+                layout
+                    .spread_sizes
+                    .iter()
+                    .map(|size| size.width)
+                    .fold(px(0.), Pixels::max)
+            },
+            |spread| layout.spread_sizes[spread].width,
+        );
         let pages = list(
             self.page_list.clone(),
-            cx.processor(|this, index, window, cx| this.page_item(index, window, cx)),
+            cx.processor(|this, index, window, cx| this.spread_item(index, window, cx)),
         )
-        .w(px((width as f32 + 48.).max(content_width)))
+        .w((spread_width + READER_PADDING).max(width))
         .h_full();
         let viewer = cx.entity().downgrade();
-        // Window input listeners must be registered during paint. Capture the
-        // modified wheel before the page list handles it as ordinary scrolling.
-        let zoom_input = canvas(
+        // Capture vertical input so wheel and keyboard use the same document geometry.
+        let reader_input = canvas(
             |bounds, window, _| window.insert_hitbox(bounds, HitboxBehavior::Normal),
-            move |_, hitbox, window, _| {
+            move |bounds, hitbox, window, _| {
+                if bounds.size != measured {
+                    let viewer = viewer.clone();
+                    window.on_next_frame(move |_, cx| {
+                        let _ = viewer.update(cx, |this, cx| {
+                            this.document_scroll.viewport = bounds.size;
+                            cx.notify();
+                        });
+                    });
+                }
                 window.on_mouse_event(move |event: &ScrollWheelEvent, phase, window, cx| {
-                    if phase != DispatchPhase::Capture
-                        || !event.modifiers.control
-                        || !hitbox.should_handle_scroll(window)
-                    {
+                    if phase != DispatchPhase::Capture || !hitbox.should_handle_scroll(window) {
                         return;
                     }
-                    let delta = f32::from(event.delta.pixel_delta(px(48.)).y);
-                    if delta == 0. || !delta.is_finite() {
+                    let line_height = if event.modifiers.control {
+                        px(48.)
+                    } else {
+                        window.line_height()
+                    };
+                    let delta = event.delta.pixel_delta(line_height);
+                    let y = f32::from(delta.y);
+                    if y == 0. || !y.is_finite() {
                         return;
                     }
                     let _ = viewer.update(cx, |this, cx| {
-                        this.zoom_by((delta * 0.003).clamp(-0.25, 0.25).exp(), cx);
+                        if event.modifiers.control {
+                            this.zoom_by((y * 0.003).clamp(-0.25, 0.25).exp(), cx);
+                        } else if delta.y.abs() >= delta.x.abs() {
+                            this.scroll_paginated(-delta.y, event.delta.precise(), cx);
+                        }
                     });
-                    cx.stop_propagation();
+                    if event.modifiers.control || delta.y.abs() >= delta.x.abs() {
+                        cx.stop_propagation();
+                    }
                 });
             },
         )
         .absolute()
         .inset_0()
         .size_full();
+        let scrollbar = self.document_scroll.scrollbar(&self.page_list);
         let mut viewport = div()
             .id("horizontal-pages")
             .size_full()
@@ -208,15 +546,11 @@ impl Viewer {
             .track_scroll(&self.document_scroll.horizontal)
             .child(pages);
         viewport.style().restrict_scroll_to_axis = Some(true);
-        let scrollbar = DocumentScrollbarHandle {
-            scroll: self.document_scroll.clone(),
-            pages: self.page_list.clone(),
-        };
         let content = div()
             .relative()
             .size_full()
             .child(viewport)
-            .child(zoom_input)
+            .child(reader_input)
             .child(
                 div()
                     .absolute()
@@ -230,35 +564,73 @@ impl Viewer {
             .into_any_element()
     }
 
+    fn spread_item(
+        &mut self,
+        item: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let layout = self.document_scroll.layout.as_ref().unwrap();
+        let settings = layout.settings;
+        let spread = self.document_scroll.spread.unwrap_or(item);
+        let left = ((settings.viewport.width - layout.spread_sizes[spread].width) / 2.)
+            .max(READER_PADDING / 2.);
+        let first = spread * settings.columns;
+        let end = (first + settings.columns).min(self.pages.len());
+        div()
+            .w_full()
+            .flex()
+            .pl(left)
+            .items_start()
+            .gap(settings.gap)
+            .pt(PAGE_PADDING)
+            .pb(PAGE_PADDING
+                + if settings.continuous {
+                    settings.gap
+                } else {
+                    px(0.)
+                })
+            .children((first..end).map(|page| self.page_item(page, window, cx)))
+            .into_any_element()
+    }
+
     fn page_item(
         &mut self,
         index: usize,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let Some(size) = self.pages.get(index).cloned() else {
-            return div().into_any_element();
-        };
-        let width = self.page_width as f32;
-        let height = page_image_height(self.page_width, &size);
-        let render_width = (width * window.scale_factor()).clamp(64., 4096.) as u32;
-        let key = (self.generation, index, render_width);
-        let image = self.request_page(index, render_width, cx).or_else(|| {
+        let layout = self.document_scroll.layout.as_ref().unwrap();
+        let frame = layout.frames[index];
+        let render_width =
+            (f32::from(frame.full_size.width) * window.scale_factor()).clamp(64., 4096.) as u32;
+        let key = (self.generation, index, render_width, layout.settings.crop);
+        let image = self.request_page(key, cx).or_else(|| {
             if self.render_errors.contains_key(&key) {
                 return None;
             }
             self.images
-                .get_most_recent_matching(|(generation, page, _)| {
+                .get_most_recent_matching(|(generation, page, _, _)| {
                     (*generation, *page) == (key.0, index)
                 })
         });
         let mut page = div()
-            .w(px(width))
-            .h(height)
+            .relative()
+            .overflow_hidden()
+            .w(frame.size.width)
+            .h(frame.size.height)
             .bg(cx.theme().background)
             .flex_none();
         if let Some(image) = image {
-            page = page.bg(white()).child(img(image).size_full());
+            page = page.bg(white()).child(
+                img(image)
+                    .absolute()
+                    .left(-frame.origin.x)
+                    .top(-frame.origin.y)
+                    .w(frame.full_size.width)
+                    .h(frame.full_size.height)
+                    .object_fit(ObjectFit::Fill),
+            );
         } else if let Some(error) = self.render_errors.get(&key) {
             page = page.child(
                 div()
@@ -277,18 +649,18 @@ impl Viewer {
         } else {
             page = page.child(div().p_6().child(format!("Rendering page {}…", index + 1)));
         }
-        let scale = width / size.width;
         if let Some(text) = self.request_page_text(index, cx) {
             if let Some(selection) = self.document_selection {
                 let range = selection.page_range(index, text.text.len());
                 for rect in text.selection_rects(range) {
+                    let origin = frame.view_point(rect.x, rect.y);
                     page = page.child(
                         div()
                             .absolute()
-                            .left(px(rect.x * scale))
-                            .top(px(rect.y * scale))
-                            .w(px(rect.width * scale))
-                            .h(px(rect.height * scale))
+                            .left(origin.x)
+                            .top(origin.y)
+                            .w(px(rect.width * frame.scale))
+                            .h(px(rect.height * frame.scale))
                             .bg(cx.theme().primary.opacity(0.47)),
                     );
                 }
@@ -308,10 +680,8 @@ impl Viewer {
                             {
                                 return;
                             }
-                            let offset = down_text.hit_test(
-                                f32::from(event.position.x - bounds.origin.x) / scale,
-                                f32::from(event.position.y - bounds.origin.y) / scale,
-                            );
+                            let point = frame.document_point(event.position - bounds.origin);
+                            let offset = down_text.hit_test(point.x, point.y);
                             let _ = down_viewer.update(cx, |this, cx| {
                                 this.focus.focus(window);
                                 this.selecting_text = offset.is_some();
@@ -348,10 +718,9 @@ impl Viewer {
                                 if !this.selecting_text || !hitbox.is_hovered(window) {
                                     return;
                                 }
-                                if let Some(offset) = text.hit_test(
-                                    f32::from(event.position.x - bounds.origin.x) / scale,
-                                    f32::from(event.position.y - bounds.origin.y) / scale,
-                                ) && let Some(selection) = &mut this.document_selection
+                                let point = frame.document_point(event.position - bounds.origin);
+                                if let Some(offset) = text.hit_test(point.x, point.y)
+                                    && let Some(selection) = &mut this.document_selection
                                 {
                                     let head = TextPosition {
                                         page: index,
@@ -384,41 +753,44 @@ impl Viewer {
             .filter(|hit| hit.page == Some(index))
         {
             for rect in &hit.rectangles {
+                let origin = frame.view_point(rect.x, rect.y);
                 page = page.child(
                     div()
                         .absolute()
-                        .left(px(rect.x * scale))
-                        .top(px(rect.y * scale))
-                        .w(px(rect.width * scale))
-                        .h(px(rect.height * scale))
+                        .left(origin.x)
+                        .top(origin.y)
+                        .w(px(rect.width * frame.scale))
+                        .h(px(rect.height * frame.scale))
                         .bg(cx.theme().warning.opacity(0.4)),
                 );
             }
         }
         div()
-            .w_full()
+            .w(frame.size.width)
+            .flex_none()
             .flex()
             .flex_col()
             .items_center()
-            .py(PAGE_PADDING)
-            .gap(PAGE_GAP)
+            .gap(PAGE_LABEL_GAP)
             .child(
                 div()
                     .h(PAGE_LABEL_HEIGHT)
-                    .child(format!("Page {}", index + 1)),
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .child(format!("Page {}", index + 1))
+                    .when_some(self.text_errors.get(&index).cloned(), |label, error| {
+                        label.child(
+                            Button::new(("retry-text", index))
+                                .label("Retry text")
+                                .tooltip(error)
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.text_errors.remove(&index);
+                                    cx.notify();
+                                })),
+                        )
+                    }),
             )
-            .when_some(self.text_errors.get(&index), |d, error| {
-                d.child(
-                    div().child(error.clone()).child(
-                        Button::new(("retry-text", index))
-                            .label("Retry text")
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                this.text_errors.remove(&index);
-                                cx.notify();
-                            })),
-                    ),
-                )
-            })
             .child(page)
             .into_any_element()
     }
@@ -533,13 +905,12 @@ impl Viewer {
         .detach();
     }
 
-    pub fn request_page(
+    fn request_page(
         &mut self,
-        index: usize,
-        width: u32,
+        key: PageRenderKey,
         cx: &mut Context<Self>,
     ) -> Option<Arc<RenderImage>> {
-        let key = (self.generation, index, width);
+        let (_, index, width, crop) = key;
         if let Some(image) = self.images.get(&key) {
             return Some(image);
         }
@@ -551,11 +922,13 @@ impl Viewer {
         }
         let document = self.document.clone()?;
         self.pending.insert(key);
+        let detect_crop = crop && !self.document_scroll.crops.contains_key(&index);
         let worker = cx.background_executor().spawn(async move {
             let pixels = document
                 .lock()
                 .map_err(|_| anyhow::anyhow!("Document worker failed"))?
                 .render(index, width)?;
+            let margins = detect_crop.then(|| Margins::detect(&pixels));
             let mut rgba = pixels.rgba;
             for pixel in rgba.as_chunks_mut::<4>().0 {
                 pixel.swap(0, 2);
@@ -566,6 +939,7 @@ impl Viewer {
             anyhow::Ok((
                 Arc::new(RenderImage::new(vec![image::Frame::new(buffer)])),
                 bytes,
+                margins,
             ))
         });
         cx.spawn(async move |this, cx| {
@@ -576,7 +950,14 @@ impl Viewer {
                 }
                 this.pending.remove(&key);
                 match result {
-                    Ok((image, bytes)) => {
+                    Ok((image, bytes, margins)) => {
+                        if let Some(margins) = margins
+                            && let std::collections::hash_map::Entry::Vacant(entry) =
+                                this.document_scroll.crops.entry(index)
+                        {
+                            entry.insert(margins);
+                            this.document_scroll.crop_changed |= margins != Margins::default();
+                        }
                         for evicted in this.images.insert(key, image, bytes) {
                             cx.drop_image(evicted, None);
                         }
@@ -592,5 +973,98 @@ impl Viewer {
         })
         .detach();
         None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{
+        DocumentLayout, DocumentScrollbarHandle, LayoutSettings, Margins, PAGE_LABEL_GAP,
+        PAGE_LABEL_HEIGHT, PAGE_PADDING, PageFrame, PagePixels, PageSize, READER_PADDING, ZoomMode,
+    };
+    use gpui::{ListAlignment, ListState, ScrollHandle, point, px, size};
+    use gpui_component::scroll::ScrollbarHandle;
+    use std::{cell::Cell, collections::HashMap, rc::Rc};
+
+    fn page(width: f32, height: f32) -> PageSize {
+        PageSize { width, height }
+    }
+
+    fn layout_settings() -> LayoutSettings {
+        LayoutSettings {
+            viewport: size(px(1000.), px(700.)),
+            columns: 2,
+            gap: px(24.),
+            zoom: 1.,
+            fit: ZoomMode::FitPage,
+            crop: false,
+            continuous: true,
+        }
+    }
+
+    #[test]
+    fn facing_pages_fit_together_and_keep_document_page_indices() {
+        let mut settings = layout_settings();
+        let pages = [page(600., 800.), page(480., 980.), page(640., 720.)];
+        let layout = DocumentLayout::new(settings, &pages, &HashMap::new());
+        assert_eq!(layout.spread_sizes.len(), 2);
+        assert_eq!(settings.item(0), settings.item(1));
+        assert_eq!(settings.item(2), 1);
+        assert_eq!(layout.frames[0].scale, layout.frames[1].scale);
+        assert!(layout.spread_sizes[0].width <= px(1000.) - READER_PADDING);
+        assert!(
+            layout.spread_sizes[0].height + PAGE_PADDING * 2. + PAGE_LABEL_HEIGHT + PAGE_LABEL_GAP
+                <= px(700.) + px(0.01)
+        );
+        settings.continuous = false;
+        assert_eq!(settings.item(2), 0);
+        assert_eq!(settings.spread(2), 1);
+    }
+
+    #[test]
+    fn document_scrollbar_reaches_unmeasured_spreads_without_panning_sideways() {
+        let handle = DocumentScrollbarHandle {
+            horizontal: ScrollHandle::new(),
+            starts: Rc::from([px(0.), px(852.), px(1304.)]),
+            scroll_item: Rc::new(Cell::new(None)),
+            pages: ListState::new(2, ListAlignment::Top, px(0.)),
+        };
+        assert_eq!(handle.content_size().height, px(1304.));
+        handle.set_offset(point(px(-30.), px(0.)));
+        assert_eq!(handle.pages.logical_scroll_top().item_ix, 0);
+        assert_eq!(handle.scroll_item.take(), None);
+
+        handle.set_offset(point(px(-30.), px(-900.)));
+        let top = handle.pages.logical_scroll_top();
+        assert_eq!(top.item_ix, 1);
+        assert_eq!(top.offset_in_item, px(48.));
+        assert_eq!(handle.offset(), point(px(-30.), px(-900.)));
+        assert_eq!(handle.scroll_item.take(), Some(1));
+    }
+
+    #[test]
+    fn margin_crop_keeps_blank_pages_and_preserves_content_coordinates() {
+        let mut pixels = PagePixels {
+            width: 100,
+            height: 100,
+            rgba: vec![255; 100 * 100 * 4],
+        };
+        assert_eq!(Margins::detect(&pixels), Margins::default());
+        for y in 30..90 {
+            for x in 20..70 {
+                let start = (y * 100 + x) * 4;
+                pixels.rgba[start..start + 3].fill(100);
+            }
+        }
+        let margins = Margins::detect(&pixels);
+        assert!(margins.left > 0. && margins.left < 0.2);
+        assert!(margins.top > 0. && margins.top < 0.3);
+        assert!(margins.right > 0. && margins.right < 0.3);
+        assert!(margins.bottom > 0. && margins.bottom < 0.1);
+
+        let frame = PageFrame::new(&page(100., 100.), margins, 2.);
+        let view = frame.view_point(20., 30.);
+        assert!(view.x >= px(0.) && view.y >= px(0.));
+        assert_eq!(frame.document_point(view), point(20., 30.));
     }
 }

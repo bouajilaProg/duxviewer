@@ -5,7 +5,7 @@ use super::{
 use crate::core::services::history::{MAX_RECENT, RECENT_LIMIT};
 use gpui::{prelude::*, *};
 use gpui_component::{
-    ActiveTheme, Disableable, Sizable, StyledExt, WindowExt,
+    ActiveTheme, Disableable, Selectable, Sizable, StyledExt, WindowExt,
     button::{Button, ButtonCustomVariant, ButtonVariant, ButtonVariants},
     checkbox::Checkbox,
     scroll::ScrollableElement,
@@ -29,6 +29,89 @@ fn settings_body_height(viewport_height: Pixels) -> Pixels {
 pub(super) struct Preferences {
     pub(super) shortcuts: Overrides,
     pub(super) history: HistoryPreferences,
+    pub(super) reading: ReadingPreferences,
+}
+
+#[derive(Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum ZoomMode {
+    Custom,
+    #[default]
+    FitWidth,
+    FitPage,
+    ActualSize,
+}
+
+impl ZoomMode {
+    pub(crate) fn from_history(value: u8) -> Self {
+        match value {
+            0 => Self::Custom,
+            2 => Self::FitPage,
+            3 => Self::ActualSize,
+            _ => Self::FitWidth,
+        }
+    }
+
+    pub(crate) fn history_value(self) -> u8 {
+        match self {
+            Self::Custom => 0,
+            Self::FitWidth => 1,
+            Self::FitPage => 2,
+            Self::ActualSize => 3,
+        }
+    }
+}
+
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub(crate) struct ReadingPreferences {
+    pub(crate) remember_position: bool,
+    pub(crate) zoom_mode: ZoomMode,
+    pub(crate) zoom_percent: u16,
+    pub(crate) continuous: bool,
+    pub(crate) scroll_percent: u16,
+    pub(crate) facing_pages: bool,
+    pub(crate) page_spacing: u16,
+    pub(crate) crop_margins: bool,
+}
+
+impl Default for ReadingPreferences {
+    fn default() -> Self {
+        Self {
+            remember_position: true,
+            zoom_mode: ZoomMode::FitWidth,
+            zoom_percent: 100,
+            continuous: true,
+            scroll_percent: 100,
+            facing_pages: false,
+            page_spacing: 32,
+            crop_margins: false,
+        }
+    }
+}
+
+impl ReadingPreferences {
+    pub(crate) fn scroll_factor(&self) -> f32 {
+        f32::from(self.scroll_percent) / 100.
+    }
+
+    pub(crate) fn opening_zoom(
+        &self,
+        saved: Option<&crate::core::services::history::ReadingPosition>,
+    ) -> (ZoomMode, f32) {
+        let default_zoom = f32::from(self.zoom_percent) / 100.;
+        match saved {
+            Some(saved) if self.remember_position => (
+                ZoomMode::from_history(saved.fit),
+                if saved.zoom.is_finite() {
+                    saved.zoom.clamp(0.25, 3.)
+                } else {
+                    default_zoom
+                },
+            ),
+            _ => (self.zoom_mode, default_zoom),
+        }
+    }
 }
 
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -88,6 +171,9 @@ impl Preferences {
             }
         };
         preferences.history.recent_limit = preferences.history.recent_limit.clamp(1, RECENT_LIMIT);
+        preferences.reading.zoom_percent = preferences.reading.zoom_percent.clamp(25, 300);
+        preferences.reading.scroll_percent = preferences.reading.scroll_percent.clamp(25, 300);
+        preferences.reading.page_spacing = preferences.reading.page_spacing.min(96);
         let overrides = &mut preferences.shortcuts;
         let conflicts = shortcuts::conflicts(overrides);
         // A newly introduced default must not erase an existing custom binding.
@@ -121,9 +207,16 @@ impl Preferences {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum SettingsPanel {
+    Shortcuts,
+    Reading,
+    History,
+}
+
 struct SettingsEditor {
     draft: Preferences,
-    show_history: bool,
+    panel: SettingsPanel,
     recording: Option<&'static Shortcut>,
     error: Option<String>,
     focus_guard: Option<Subscription>,
@@ -131,6 +224,174 @@ struct SettingsEditor {
 }
 
 impl SettingsEditor {
+    fn reading_panel(&self, cx: &mut Context<Self>) -> AnyElement {
+        let reading = &self.draft.reading;
+        let danger = cx.theme().danger;
+        div()
+            .id("reading-settings")
+            .flex_1()
+            .min_w_0()
+            .px_6()
+            .py_4()
+            .flex()
+            .flex_col()
+            .gap_3()
+            .overflow_y_scrollbar()
+            .child(div().text_size(px(20.)).font_semibold().child("Reading"))
+            .child(
+                Checkbox::new("remember-position")
+                    .label("Remember each document’s page and zoom")
+                    .checked(reading.remember_position)
+                    .on_click(cx.listener(|editor, checked: &bool, _, cx| {
+                        editor.draft.reading.remember_position = *checked;
+                        cx.notify();
+                    })),
+            )
+            .child(Self::reading_options(
+                "Default zoom mode",
+                [
+                    ("Custom", ZoomMode::Custom),
+                    ("Fit width", ZoomMode::FitWidth),
+                    ("Fit page", ZoomMode::FitPage),
+                    ("Actual size", ZoomMode::ActualSize),
+                ],
+                reading.zoom_mode,
+                |reading, mode| reading.zoom_mode = mode,
+                cx,
+            ))
+            .child(Self::reading_step(
+                "Default zoom",
+                "%",
+                25..=300,
+                5,
+                (reading.zoom_percent, reading.zoom_mode == ZoomMode::Custom),
+                |reading| &mut reading.zoom_percent,
+                cx,
+            ))
+            .child(Self::reading_options(
+                "Scrolling",
+                [("Continuous", true), ("Single page", false)],
+                reading.continuous,
+                |reading, value| reading.continuous = value,
+                cx,
+            ))
+            .child(Self::reading_step(
+                "Scroll speed",
+                "%",
+                25..=300,
+                25,
+                (reading.scroll_percent, true),
+                |reading| &mut reading.scroll_percent,
+                cx,
+            ))
+            .child(Self::reading_options(
+                "Page layout",
+                [("One column", false), ("Facing pages", true)],
+                reading.facing_pages,
+                |reading, value| reading.facing_pages = value,
+                cx,
+            ))
+            .child(Self::reading_step(
+                "Page spacing",
+                " px",
+                0..=96,
+                4,
+                (reading.page_spacing, true),
+                |reading| &mut reading.page_spacing,
+                cx,
+            ))
+            .child(
+                Checkbox::new("crop-margins")
+                    .label("Automatically crop empty page margins")
+                    .checked(reading.crop_margins)
+                    .on_click(cx.listener(|editor, checked: &bool, _, cx| {
+                        editor.draft.reading.crop_margins = *checked;
+                        cx.notify();
+                    })),
+            )
+            .when_some(self.error.clone(), |panel, error| {
+                panel.child(div().text_sm().text_color(danger).child(error))
+            })
+            .into_any_element()
+    }
+
+    fn reading_options<T: Copy + PartialEq + 'static>(
+        label: &'static str,
+        options: impl IntoIterator<Item = (&'static str, T)>,
+        selected: T,
+        set: fn(&mut ReadingPreferences, T),
+        cx: &mut Context<Self>,
+    ) -> Div {
+        div()
+            .flex()
+            .flex_col()
+            .gap_1()
+            .child(div().text_sm().child(label))
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .gap_1()
+                    .children(options.into_iter().map(|(name, value)| {
+                        Button::new(name)
+                            .small()
+                            .outline()
+                            .selected(selected == value)
+                            .label(name)
+                            .on_click(cx.listener(move |editor, _, _, cx| {
+                                set(&mut editor.draft.reading, value);
+                                cx.notify();
+                            }))
+                    })),
+            )
+    }
+
+    fn reading_step(
+        label: &'static str,
+        unit: &'static str,
+        range: std::ops::RangeInclusive<u16>,
+        step: u16,
+        (value, enabled): (u16, bool),
+        field: fn(&mut ReadingPreferences) -> &mut u16,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let (min, max) = range.into_inner();
+        div()
+            .flex()
+            .items_center()
+            .gap_2()
+            .child(div().text_sm().min_w(px(104.)).child(label))
+            .child(
+                Button::new((label, 0usize))
+                    .small()
+                    .label("−")
+                    .disabled(!enabled || value == min)
+                    .on_click(cx.listener(move |editor, _, _, cx| {
+                        let value = field(&mut editor.draft.reading);
+                        *value = value.saturating_sub(step).max(min);
+                        cx.notify();
+                    })),
+            )
+            .child(
+                div()
+                    .min_w(px(50.))
+                    .text_sm()
+                    .text_center()
+                    .child(format!("{value}{unit}")),
+            )
+            .child(
+                Button::new((label, 1usize))
+                    .small()
+                    .label("+")
+                    .disabled(!enabled || value == max)
+                    .on_click(cx.listener(move |editor, _, _, cx| {
+                        let value = field(&mut editor.draft.reading);
+                        *value = value.saturating_add(step).min(max);
+                        cx.notify();
+                    })),
+            )
+    }
+
     fn history_panel(&self, cx: &mut Context<Self>) -> AnyElement {
         let history = &self.draft.history;
         let theme = cx.theme();
@@ -336,21 +597,22 @@ impl Render for SettingsEditor {
                     .flex()
                     .flex_col()
                     .gap_1()
-                    .children([(false, "Shortcuts"), (true, "History & privacy")].map(|(show_history, label)| {
+                    .children([(SettingsPanel::Shortcuts, "Shortcuts"), (SettingsPanel::Reading, "Reading"), (SettingsPanel::History, "History & privacy")].map(|(panel, label)| {
                         Button::new(label).ghost().w_full().justify_start()
-                            .when(self.show_history == show_history, |button| button.bg(theme.accent))
+                            .when(self.panel == panel, |button| button.bg(theme.accent))
                             .label(label)
                             .on_click(cx.listener(move |editor, _, _, cx| {
-                                editor.show_history = show_history;
+                                editor.panel = panel;
                                 editor.recording = None;
                                 editor.error = None;
                                 cx.notify();
                             }))
                     })),
             )
-            .child(if self.show_history {
-                self.history_panel(cx)
-            } else {
+            .child(match self.panel {
+                SettingsPanel::History => self.history_panel(cx),
+                SettingsPanel::Reading => self.reading_panel(cx),
+                SettingsPanel::Shortcuts => {
                 div()
                     .flex()
                     .flex_col()
@@ -405,6 +667,7 @@ impl Render for SettingsEditor {
                             .overflow_y_scrollbar(),
                     )
                     .into_any_element()
+                }
             })
     }
 }
@@ -418,7 +681,7 @@ impl Viewer {
         let viewer = cx.entity().downgrade();
         let editor = cx.new(|_| SettingsEditor {
             draft: self.preferences.clone(),
-            show_history: false,
+            panel: SettingsPanel::Shortcuts,
             recording: None,
             error: None,
             keystrokes: None,
@@ -651,12 +914,65 @@ mod tests {
             Some("ctrl-n")
         );
         assert!(preferences.history.recent_enabled);
+        assert!(preferences.reading == super::ReadingPreferences::default());
         preferences.history.private_reading = true;
         preferences.history.recent_enabled = false;
         preferences.history.clear_on_exit = true;
         preferences.history.recent_limit = 11;
         preferences.save(path).unwrap();
         assert!(Preferences::load(path) == preferences);
+    }
+
+    #[test]
+    fn reading_preferences_supply_defaults_and_restore_zoom_from_session_history() {
+        use super::ZoomMode;
+        use crate::core::services::history::{History, ReadingPosition};
+
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path();
+        let mut preferences = Preferences::default();
+        preferences.reading.zoom_mode = ZoomMode::ActualSize;
+        preferences.reading.zoom_percent = 125;
+        preferences.reading.continuous = false;
+        preferences.reading.facing_pages = true;
+        preferences.reading.scroll_percent = 150;
+        preferences.reading.page_spacing = 12;
+        preferences.reading.crop_margins = true;
+        preferences.save(path).unwrap();
+        let mut preferences = Preferences::load(path);
+        assert_eq!(preferences.reading.opening_zoom(None).1, 1.25);
+        assert!(preferences.reading.opening_zoom(None).0 == ZoomMode::ActualSize);
+        assert!(!preferences.reading.continuous);
+        assert!(preferences.reading.facing_pages && preferences.reading.crop_margins);
+        assert_eq!(preferences.reading.page_spacing, 12);
+        assert_eq!(preferences.reading.scroll_factor(), 1.5);
+
+        let document = path.join("sample.pdf");
+        let mut history = History::load(path);
+        history.touch(&document, None).unwrap();
+        history
+            .set_position(
+                &document,
+                history.position_revision(),
+                ReadingPosition {
+                    page: 7,
+                    fit: ZoomMode::Custom.history_value(),
+                    zoom: 1.75,
+                    ..ReadingPosition::default()
+                },
+            )
+            .unwrap();
+        let restored = History::load(path);
+        let saved = restored.position(&restored.session()[0]);
+        assert_eq!(saved.unwrap().page, 7);
+        let (mode, zoom) = preferences.reading.opening_zoom(saved);
+        assert!(mode == ZoomMode::Custom);
+        assert_eq!(zoom, 1.75);
+
+        preferences.reading.remember_position = false;
+        let (mode, zoom) = preferences.reading.opening_zoom(saved);
+        assert!(mode == ZoomMode::ActualSize);
+        assert_eq!(zoom, 1.25);
     }
 
     #[test]

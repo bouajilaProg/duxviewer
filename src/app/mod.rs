@@ -5,7 +5,7 @@ use crate::core::services::{
     history::{History, HistoryScope, ReadingPosition},
     paths::AppPaths,
 };
-use crate::pages::document::DocumentScroll;
+use crate::pages::document::{DocumentScroll, PageRenderKey};
 use crate::pages::spreadsheet::SpreadsheetScroll;
 use gpui::{prelude::*, *};
 use gpui_component::input::{Input, InputState};
@@ -22,13 +22,13 @@ use std::sync::{Arc, Mutex};
 pub mod branding;
 mod files;
 mod search;
-mod settings;
+pub(crate) mod settings;
 mod shortcuts;
 mod theme;
 use crate::core::document::opened::OpenMode;
 use files::{FilesPathInput, FilesSidebar};
 use search::SearchUi;
-use settings::{HistoryPreferences, Preferences};
+use settings::{HistoryPreferences, Preferences, ReadingPreferences, ZoomMode};
 use std::{borrow::Cow, path::PathBuf};
 use theme::{BUNDLED_THEMES, BundledTheme};
 
@@ -185,13 +185,12 @@ pub struct Viewer {
     pub focus: FocusHandle,
     pub page: usize,
     pub zoom: f32,
-    pub images: crate::core::cache::ByteCache<(u64, usize, u32), Arc<RenderImage>>,
-    pub pending: std::collections::HashSet<(u64, usize, u32)>,
-    pub render_errors: std::collections::HashMap<(u64, usize, u32), String>,
+    pub images: crate::core::cache::ByteCache<PageRenderKey, Arc<RenderImage>>,
+    pub pending: std::collections::HashSet<PageRenderKey>,
+    pub render_errors: std::collections::HashMap<PageRenderKey, String>,
     pub page_list: ListState,
     pub(crate) document_scroll: DocumentScroll,
-    pub page_width: u32,
-    pub fit: u8,
+    pub fit: ZoomMode,
     pub page_input: Entity<InputState>,
     page_input_page: Option<usize>,
     pub cell_input: Entity<InputState>,
@@ -254,8 +253,7 @@ impl Viewer {
             render_errors: Default::default(),
             page_list: ListState::new(0, ListAlignment::Top, px(300.)),
             document_scroll: DocumentScroll::default(),
-            page_width: 0,
-            fit: 1,
+            fit: ZoomMode::FitWidth,
             page_input: cx.new(|cx| InputState::new(window, cx).placeholder("Page #")),
             page_input_page: None,
             cell_input: cx.new(|cx| InputState::new(window, cx).placeholder("A1")),
@@ -321,12 +319,7 @@ impl Viewer {
             .checked_add_signed(delta)
             .filter(|p| *p < self.pages.len())
         {
-            self.page = page;
-            self.page_list.scroll_to(ListOffset {
-                item_ix: page,
-                offset_in_item: px(0.),
-            });
-            cx.notify();
+            self.navigate_document_page(page, None, cx);
         }
     }
     fn scroll_document(&mut self, distance: Pixels, cx: &mut Context<Self>) {
@@ -334,43 +327,33 @@ impl Viewer {
             return;
         }
         if self.text_preview.is_some() {
+            let distance = distance * self.reading_prefs().scroll_factor();
             let offset = self.text_scroll.offset();
             let y = (offset.y - distance)
                 .min(px(0.))
                 .max(-self.text_scroll.max_offset().height);
             self.text_scroll.set_offset(point(offset.x, y));
         } else if !self.pages.is_empty() {
-            let offset = self.page_list.scroll_px_offset_for_scrollbar();
-            let y = (offset.y - distance).min(px(0.));
-            self.page_list.set_offset_from_scrollbar(point(offset.x, y));
-            self.page = self
-                .page_list
-                .logical_scroll_top()
-                .item_ix
-                .min(self.pages.len() - 1);
+            self.scroll_paginated(distance, false, cx);
         }
         cx.notify();
     }
     pub fn zoom_by(&mut self, factor: f32, cx: &mut Context<Self>) {
-        self.set_zoom(self.zoom * factor, cx);
+        self.set_zoom(self.effective_document_zoom() * factor, cx);
     }
     fn set_zoom(&mut self, zoom: f32, cx: &mut Context<Self>) {
-        self.fit = 0;
+        self.fit = ZoomMode::Custom;
         self.zoom = zoom.clamp(0.25, 3.0);
         cx.notify();
     }
-    fn set_fit(&mut self, fit: u8, cx: &mut Context<Self>) {
+    fn set_fit(&mut self, fit: ZoomMode, cx: &mut Context<Self>) {
         self.fit = fit;
         cx.notify();
     }
     fn jump_page(&mut self, cx: &mut Context<Self>) {
         match self.page_input.read(cx).value().trim().parse::<usize>() {
             Ok(page) if page > 0 && page <= self.pages.len() => {
-                self.page = page - 1;
-                self.page_list.scroll_to(ListOffset {
-                    item_ix: self.page,
-                    offset_in_item: px(0.),
-                });
+                self.navigate_document_page(page - 1, None, cx);
             }
             _ => self.show_notice(format!("Enter a page from 1 to {}.", self.pages.len()), cx),
         }
@@ -391,9 +374,10 @@ impl Viewer {
         let viewer = cx.entity().downgrade();
         let zoom_focus = self.focus.clone();
         let zoom_label = match self.fit {
-            1 => "Fit width".to_owned(),
-            2 => "Fit page".to_owned(),
-            _ => format!("{:.0}%", self.zoom * 100.),
+            ZoomMode::FitWidth => "Fit width".to_owned(),
+            ZoomMode::FitPage => "Fit page".to_owned(),
+            ZoomMode::ActualSize => "Actual size".to_owned(),
+            ZoomMode::Custom => format!("{:.0}%", self.zoom * 100.),
         };
         let compact = toolbar_width < px(900.);
         let tight = toolbar_width < TIGHT_DOCUMENT_TOOLBAR_WIDTH;
@@ -458,11 +442,28 @@ impl Viewer {
                 Button::new("zoom-level")
                     .small()
                     .compact()
-                    .w(px(if compact { 76. } else { 84. }))
+                    .w(px(if self.fit == ZoomMode::ActualSize {
+                        96.
+                    } else if compact {
+                        76.
+                    } else {
+                        84.
+                    }))
                     .label(format!("{zoom_label} ▾"))
                     .tooltip("Zoom level")
                     .dropdown_menu(move |menu, _, _| {
-                        let mut menu = menu.action_context(zoom_focus.clone());
+                        let actual_size_viewer = viewer.clone();
+                        let mut menu = menu
+                            .action_context(zoom_focus.clone())
+                            .item(PopupMenuItem::new("Actual size").on_click(
+                                move |_, window, cx| {
+                                    let _ = actual_size_viewer.update(cx, |this, cx| {
+                                        this.focus.focus(window);
+                                        this.set_fit(ZoomMode::ActualSize, cx);
+                                    });
+                                },
+                            ))
+                            .separator();
                         for percent in [25, 50, 75, 100, 125, 150, 200, 300] {
                             let viewer = viewer.clone();
                             menu = menu.item(PopupMenuItem::new(format!("{percent}%")).on_click(
@@ -490,21 +491,21 @@ impl Viewer {
             .child(
                 toolbar_icon_button("fit-width", "icons/fit-width.svg", "Fit width")
                     .size(icon_size)
-                    .selected(self.fit == 1)
-                    .on_click(cx.listener(|this, _, _, cx| this.set_fit(1, cx))),
+                    .selected(self.fit == ZoomMode::FitWidth)
+                    .on_click(cx.listener(|this, _, _, cx| this.set_fit(ZoomMode::FitWidth, cx))),
             )
             .child(
                 toolbar_icon_button("fit-page", "icons/fit-page.svg", "Fit page")
                     .size(icon_size)
-                    .selected(self.fit == 2)
-                    .on_click(cx.listener(|this, _, _, cx| this.set_fit(2, cx))),
+                    .selected(self.fit == ZoomMode::FitPage)
+                    .on_click(cx.listener(|this, _, _, cx| this.set_fit(ZoomMode::FitPage, cx))),
             )
             .into_any_element()
     }
     pub(crate) fn home(&mut self, cx: &mut Context<Self>) {
+        self.save_position();
         self.text_reader = None;
         self.clear_document_selection();
-        self.save_position();
         self.search.cancel();
         self.pages.clear();
         self.sheets.clear();
@@ -580,6 +581,8 @@ impl Viewer {
         self.save_position();
         let private = self.preferences.history.private_reading
             || (delimiter.is_some() && self.document_private);
+        let reading = self.preferences.reading.clone();
+        let remember_position = reading.remember_position;
         let state = self.paths.state.clone();
         let generation = self.generation;
         let folder_revision = self.files_sidebar.revision;
@@ -595,7 +598,8 @@ impl Viewer {
             let path = path.canonicalize()?;
             let mut document = OpenedDocument::open_as(&path, delimiter, mode)?;
             let history = (!private).then(|| History::load(&state));
-            let saved = history.as_ref().and_then(|history| history.position(&path).cloned());
+            let saved = history.as_ref().filter(|_| remember_position)
+                .and_then(|history| history.position(&path).cloned());
             let revision = history.as_ref().map(History::position_revision);
             if let Some(saved) = &saved && document.format == Format::Excel {
                 document.switch_sheet(saved.sheet.min(document.sheets().len().saturating_sub(1)))?;
@@ -613,7 +617,9 @@ impl Viewer {
             });
             let text_reader = document
                 .text_document_mut()
-                .map(|text| crate::pages::text::TextReader::open(text, &highlight_theme))
+                .map(|text| crate::pages::text::TextReader::open(
+                    text, saved.as_ref().map_or(0, |position| position.page), &highlight_theme,
+                ))
                 .transpose()?;
             tracing::info!(elapsed_ms = started.elapsed().as_millis() as u64, format = ?document.format, "Document opened");
             anyhow::Ok((document, path, files, saved, revision, text_reader))
@@ -632,7 +638,6 @@ impl Viewer {
                         this.generation += 1;
                         this.page = 0;
                         this.page_input_page = None;
-                        this.page_width = 0;
                         this.document_scroll = DocumentScroll::default();
                         this.pending.clear();
                         this.render_errors.clear();
@@ -677,14 +682,9 @@ impl Viewer {
                         this.format = Some(document.format);
                         this.text_reader = text_reader;
                         this.active_sheet = document.active_sheet();
+                        (this.fit, this.zoom) = reading.opening_zoom(saved.as_ref());
                         if let Some(saved) = saved {
                             this.page = saved.page.min(this.pages.len().saturating_sub(1));
-                            this.zoom = if saved.zoom.is_finite() {
-                                saved.zoom.clamp(0.25, 3.)
-                            } else {
-                                1.
-                            };
-                            this.fit = saved.fit.min(2);
                             if let Some(sheet) = this.sheets.get(this.active_sheet) {
                                 this.row = saved.row.min(sheet.rows.saturating_sub(1));
                                 this.spreadsheet_scroll
@@ -693,14 +693,7 @@ impl Viewer {
                                     .scroll_to_item(this.row, ScrollStrategy::Top);
                             }
                         }
-                        this.page_list.reset(this.pages.len());
-                        this.page_list.scroll_to_reveal_item(this.page);
-                        this.page_list.set_scroll_handler(cx.listener(
-                            |this, event: &ListScrollEvent, _, cx| {
-                                this.page = event.visible_range.start;
-                                cx.notify();
-                            },
-                        ));
+                        this.page_list.reset(0);
                         this.document_private = private;
                         this.position_revision = revision;
                         if !private {
@@ -731,9 +724,7 @@ impl Viewer {
 impl Render for Viewer {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.sync_files_path(window, cx);
-        if let Some(page) = self.document_scroll.take_scrollbar_page() {
-            self.page = page;
-        }
+        self.sync_document_scroll();
         let reader_width = self.reader_pane_width(window);
         let toolbar_above_drawer = reader_width < MIN_DOCUMENT_TOOLBAR_WIDTH;
         let content = div()
@@ -767,8 +758,10 @@ impl Render for Viewer {
             .on_action(cx.listener(|this, _: &PreviousFile, _, cx| this.neighbor(-1, cx)))
             .on_action(cx.listener(|this, _: &NextFile, _, cx| this.neighbor(1, cx)))
             .on_action(cx.listener(|this, _: &Home, _, cx| this.home(cx)))
-            .on_action(cx.listener(|this, _: &FitWidth, _, cx| this.set_fit(1, cx)))
-            .on_action(cx.listener(|this, _: &FitPage, _, cx| this.set_fit(2, cx)))
+            .on_action(
+                cx.listener(|this, _: &FitWidth, _, cx| this.set_fit(ZoomMode::FitWidth, cx)),
+            )
+            .on_action(cx.listener(|this, _: &FitPage, _, cx| this.set_fit(ZoomMode::FitPage, cx)))
             .on_action(cx.listener(|this, _: &CopyFilePath, _, cx| {
                 if let Some(path) = &this.current {
                     cx.write_to_clipboard(ClipboardItem::new_string(
@@ -1030,18 +1023,28 @@ impl Viewer {
         }
     }
 
+    pub(crate) fn reading_prefs(&self) -> &ReadingPreferences {
+        &self.preferences.reading
+    }
+
     fn save_position(&mut self) {
-        if self.pages.is_empty() && self.sheets.is_empty() {
+        if !self.reading_prefs().remember_position
+            || (self.pages.is_empty() && self.sheets.is_empty() && self.text_reader.is_none())
+        {
             return;
         }
+        self.sync_document_scroll();
         if let (Some(path), Some(revision)) = (&self.current, self.position_revision) {
             let position = ReadingPosition {
-                page: self.page,
+                page: self
+                    .text_reader
+                    .as_ref()
+                    .map_or(self.page, |reader| reader.page()),
                 sheet: self.active_sheet,
                 row: self.row,
                 column: self.spreadsheet_scroll.first_column(),
                 zoom: self.zoom,
-                fit: self.fit,
+                fit: self.fit.history_value(),
             };
             if let Err(error) = self.history.set_position(path, revision, position) {
                 tracing::warn!(%error, "Reading position could not be saved");

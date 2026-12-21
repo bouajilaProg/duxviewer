@@ -433,19 +433,7 @@ impl Viewer {
                 cx.notify();
                 return;
             }
-            self.page = page;
-            self.page_list.scroll_to(ListOffset {
-                item_ix: page,
-                offset_in_item: px(hit
-                    .rectangles
-                    .first()
-                    .and_then(|rect| {
-                        self.pages.get(page).map(|size| {
-                            (rect.y * self.page_width as f32 / size.width - 48.).max(0.)
-                        })
-                    })
-                    .unwrap_or(0.)),
-            });
+            self.navigate_document_page(page, hit.rectangles.first(), cx);
         }
         if let Some(cell) = hit.cell {
             self.spreadsheet_scroll.jump_to_column(cell.column);

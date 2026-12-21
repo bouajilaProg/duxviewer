@@ -23,20 +23,27 @@ pub struct TextReader {
 impl TextReader {
     pub fn open(
         document: &mut TextDocument,
+        page: usize,
         highlight_theme: &HighlightTheme,
     ) -> anyhow::Result<Self> {
+        let count = document.page_count();
+        let page = page.min(count.saturating_sub(1));
         let content = match document.preview.take() {
             Some(preview) if document.byte_len > 0 => TextContent::Markdown(
                 PreparedMarkdown::with_local_images(preview.tree, preview.images, highlight_theme),
             ),
-            _ => TextContent::Source(document.read_page(0)?.into()),
+            _ => TextContent::Source(document.read_page(page)?.into()),
         };
         Ok(Self {
             content,
-            page: 0,
-            count: document.page_count(),
+            page,
+            count,
             pending: false,
         })
+    }
+
+    pub(crate) fn page(&self) -> usize {
+        self.page
     }
 }
 
