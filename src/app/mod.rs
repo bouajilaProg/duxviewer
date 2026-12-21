@@ -114,6 +114,7 @@ actions!(
     duxviewer,
     [
         Open,
+        ToggleFilesSidebar,
         CloseTab,
         FocusFilesPath,
         ClearRecentFiles,
@@ -787,6 +788,11 @@ impl Render for Viewer {
             })
             .track_focus(&self.focus)
             .on_action(cx.listener(|this, _: &Open, window, cx| this.open_dialog(window, cx)))
+            .on_action(
+                cx.listener(|this, _: &ToggleFilesSidebar, window, cx| {
+                    this.toggle_files(window, cx)
+                }),
+            )
             .on_action(cx.listener(|this, _: &CloseTab, _, cx| this.close_current_tab(cx)))
             .on_action(cx.listener(|this, _: &FocusFilesPath, window, cx| {
                 this.focus_files_path(window, cx);

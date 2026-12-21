@@ -718,7 +718,7 @@ impl Viewer {
         .detach();
     }
 
-    fn toggle_files(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn toggle_files(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.files_sidebar.visible
             && (self.files_path.input.focus_handle(cx).is_focused(window)
                 || self.files_path.submitted.is_some())
