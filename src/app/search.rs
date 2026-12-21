@@ -139,7 +139,9 @@ impl SearchUi {
 }
 impl Viewer {
     pub(super) fn has_searchable_document(&self) -> bool {
-        !self.pages.is_empty() || !self.sheets.is_empty() || self.text_reader.is_some()
+        !self.reader.pages.is_empty()
+            || !self.reader.sheets.is_empty()
+            || self.reader.text_reader.is_some()
     }
 
     pub(super) fn open_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -283,16 +285,16 @@ impl Viewer {
             self.show_notice("Enter text to find.", cx);
             return;
         }
-        let Some(document) = self.document.clone() else {
+        let Some(document) = self.reader.document.clone() else {
             return;
         };
         self.search.cancel();
         self.search.busy = true;
         let epoch = self.search.epoch.clone();
         let ticket = epoch.load(Ordering::Relaxed);
-        let pages = self.pages.len();
-        let is_pdf = self.format == Some(Format::Pdf);
-        let sheet = self.sheets.get(self.active_sheet).cloned();
+        let pages = self.reader.pages.len();
+        let is_pdf = self.reader.format == Some(Format::Pdf);
+        let sheet = self.reader.sheets.get(self.reader.active_sheet).cloned();
         let worker = cx.background_executor().spawn(async move {
             let mut hits = Vec::new();
             if pages == 0 && sheet.is_none() {
@@ -428,29 +430,30 @@ impl Viewer {
             (self.search.cursor as isize + delta).rem_euclid(count as isize) as usize;
         let hit = self.search.hits[self.search.cursor].clone();
         if let Some(page) = hit.page {
-            if self.text_reader.is_some() {
+            if self.reader.text_reader.is_some() {
                 self.go_to_text_page(page, cx);
                 cx.notify();
                 return;
             }
-            self.page = page;
-            self.page_list.scroll_to(ListOffset {
+            self.reader.page = page;
+            self.reader.page_list.scroll_to(ListOffset {
                 item_ix: page,
                 offset_in_item: px(hit
                     .rectangles
                     .first()
                     .and_then(|rect| {
-                        self.pages.get(page).map(|size| {
-                            (rect.y * self.page_width as f32 / size.width - 48.).max(0.)
+                        self.reader.pages.get(page).map(|size| {
+                            (rect.y * self.reader.page_width as f32 / size.width - 48.).max(0.)
                         })
                     })
                     .unwrap_or(0.)),
             });
         }
         if let Some(cell) = hit.cell {
-            self.spreadsheet_scroll.jump_to_column(cell.column);
-            self.row = cell.row;
-            self.grid_scroll
+            self.reader.spreadsheet_scroll.jump_to_column(cell.column);
+            self.reader.row = cell.row;
+            self.reader
+                .grid_scroll
                 .scroll_to_item(cell.row, ScrollStrategy::Center);
             self.select_cell(cell, false);
         }

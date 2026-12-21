@@ -24,12 +24,15 @@ mod files;
 mod search;
 mod settings;
 mod shortcuts;
+mod tabs;
 mod theme;
+mod window_state;
 use crate::core::document::opened::OpenMode;
 use files::{FilesPathInput, FilesSidebar};
 use search::SearchUi;
-use settings::{HistoryPreferences, Preferences};
+use settings::{HistoryPreferences, OpenDestination, Preferences};
 use std::{borrow::Cow, path::PathBuf};
+use tabs::{DocumentTabs, Reader};
 use theme::{BUNDLED_THEMES, BundledTheme};
 
 struct Assets;
@@ -110,6 +113,7 @@ actions!(
     duxviewer,
     [
         Open,
+        CloseTab,
         FocusFilesPath,
         ClearRecentFiles,
         ClearReadingPositions,
@@ -164,57 +168,31 @@ impl AssetSource for Assets {
 
 pub struct Viewer {
     pub history: History,
-    document_private: bool,
-    position_revision: Option<u64>,
+    pub(crate) reader: Reader,
+    tabs: DocumentTabs,
     history_finished: bool,
+    restore_queue: Vec<PathBuf>,
+    restoring_session: bool,
+    show_welcome: bool,
     pub paths: AppPaths,
-    pub current: Option<PathBuf>,
     window: AnyWindowHandle,
-    pub document: Option<Arc<Mutex<OpenedDocument>>>,
-    pub pages: Vec<PageSize>,
-    pub sheets: Vec<Sheet>,
-    pub format: Option<Format>,
     pub loading: bool,
     pub generation: u64,
     load_task: Option<Task<()>>,
-    text_preview: Option<SharedString>,
-    text_scroll: ScrollHandle,
     folder_watch: Option<Task<()>>,
     files_sidebar: FilesSidebar,
     files_path: FilesPathInput,
     pub focus: FocusHandle,
-    pub page: usize,
-    pub zoom: f32,
     pub images: crate::core::cache::ByteCache<(u64, usize, u32), Arc<RenderImage>>,
     pub pending: std::collections::HashSet<(u64, usize, u32)>,
     pub render_errors: std::collections::HashMap<(u64, usize, u32), String>,
-    pub page_list: ListState,
-    pub(crate) document_scroll: DocumentScroll,
-    pub page_width: u32,
-    pub fit: u8,
     pub page_input: Entity<InputState>,
     page_input_page: Option<usize>,
     pub cell_input: Entity<InputState>,
-    pub active_sheet: usize,
-    pub row: usize,
-    pub(crate) spreadsheet_scroll: SpreadsheetScroll,
-    pub grid_rows: Vec<crate::core::document::Row>,
-    pub grid_start: usize,
-    pub visible_columns: std::ops::Range<usize>,
-    pub loaded_columns: std::ops::Range<usize>,
-    pub grid_pending: bool,
-    pub grid_error: Option<String>,
-    pub grid_scroll: UniformListScrollHandle,
-    pub selection: Option<(crate::core::document::Cell, crate::core::document::Cell)>,
-    pub selected_text: String,
-    pub document_selection: Option<crate::core::document::text::TextSelection>,
-    pub selecting_text: bool,
     pub page_text: crate::core::cache::ByteCache<usize, Arc<crate::core::document::text::PageText>>,
     pub text_pending: std::collections::HashSet<usize>,
     pub text_errors: std::collections::HashMap<usize, String>,
     pub search: SearchUi,
-    pub text_reader: Option<crate::pages::text::TextReader>,
-    pub sheet_options_visible: bool,
     preferences: Preferences,
 }
 impl Viewer {
@@ -225,54 +203,28 @@ impl Viewer {
         cx: &mut Context<Self>,
     ) -> Self {
         let viewer = Self {
-            text_reader: None,
-            sheet_options_visible: false,
+            reader: Reader::default(),
+            tabs: DocumentTabs::default(),
+            show_welcome: preferences.startup.show_welcome,
             preferences,
             history: History::load(&paths.state),
-            document_private: false,
-            position_revision: None,
             history_finished: false,
+            restore_queue: Vec::new(),
+            restoring_session: false,
             paths,
-            current: None,
-            document: None,
-            pages: Vec::new(),
-            sheets: Vec::new(),
-            format: None,
             loading: false,
             generation: 0,
             load_task: None,
-            text_preview: None,
-            text_scroll: ScrollHandle::new(),
             folder_watch: None,
             files_sidebar: FilesSidebar::default(),
             files_path: FilesPathInput::new(window, cx),
             focus: cx.focus_handle(),
-            page: 0,
-            zoom: 1.0,
             images: crate::core::cache::ByteCache::new(96 * 1024 * 1024),
             pending: Default::default(),
             render_errors: Default::default(),
-            page_list: ListState::new(0, ListAlignment::Top, px(300.)),
-            document_scroll: DocumentScroll::default(),
-            page_width: 0,
-            fit: 1,
             page_input: cx.new(|cx| InputState::new(window, cx).placeholder("Page #")),
             page_input_page: None,
             cell_input: cx.new(|cx| InputState::new(window, cx).placeholder("A1")),
-            active_sheet: 0,
-            row: 0,
-            spreadsheet_scroll: SpreadsheetScroll::default(),
-            grid_rows: Vec::new(),
-            grid_start: 0,
-            visible_columns: 0..0,
-            loaded_columns: 0..0,
-            grid_pending: false,
-            grid_error: None,
-            grid_scroll: UniformListScrollHandle::new(),
-            selection: None,
-            selected_text: String::new(),
-            document_selection: None,
-            selecting_text: false,
             page_text: crate::core::cache::ByteCache::new(16 * 1024 * 1024),
             text_pending: Default::default(),
             text_errors: Default::default(),
@@ -312,17 +264,18 @@ impl Viewer {
         viewer
     }
     pub fn move_page(&mut self, delta: isize, cx: &mut Context<Self>) {
-        if self.text_reader.is_some() {
+        if self.reader.text_reader.is_some() {
             self.move_text_page(delta, cx);
             return;
         }
         if let Some(page) = self
+            .reader
             .page
             .checked_add_signed(delta)
-            .filter(|p| *p < self.pages.len())
+            .filter(|p| *p < self.reader.pages.len())
         {
-            self.page = page;
-            self.page_list.scroll_to(ListOffset {
+            self.reader.page = page;
+            self.reader.page_list.scroll_to(ListOffset {
                 item_ix: page,
                 offset_in_item: px(0.),
             });
@@ -333,47 +286,57 @@ impl Viewer {
         if self.loading {
             return;
         }
-        if self.text_preview.is_some() {
-            let offset = self.text_scroll.offset();
+        if self.reader.text_preview.is_some() {
+            let offset = self.reader.text_scroll.offset();
             let y = (offset.y - distance)
                 .min(px(0.))
-                .max(-self.text_scroll.max_offset().height);
-            self.text_scroll.set_offset(point(offset.x, y));
-        } else if !self.pages.is_empty() {
-            let offset = self.page_list.scroll_px_offset_for_scrollbar();
+                .max(-self.reader.text_scroll.max_offset().height);
+            self.reader.text_scroll.set_offset(point(offset.x, y));
+        } else if !self.reader.pages.is_empty() {
+            let offset = self.reader.page_list.scroll_px_offset_for_scrollbar();
             let y = (offset.y - distance).min(px(0.));
-            self.page_list.set_offset_from_scrollbar(point(offset.x, y));
-            self.page = self
+            self.reader
+                .page_list
+                .set_offset_from_scrollbar(point(offset.x, y));
+            self.reader.page = self
+                .reader
                 .page_list
                 .logical_scroll_top()
                 .item_ix
-                .min(self.pages.len() - 1);
+                .min(self.reader.pages.len() - 1);
         }
         cx.notify();
     }
     pub fn zoom_by(&mut self, factor: f32, cx: &mut Context<Self>) {
-        self.set_zoom(self.zoom * factor, cx);
+        self.set_zoom(self.reader.zoom * factor, cx);
     }
     fn set_zoom(&mut self, zoom: f32, cx: &mut Context<Self>) {
-        self.fit = 0;
-        self.zoom = zoom.clamp(0.25, 3.0);
+        self.reader.fit = 0;
+        self.reader.zoom = zoom.clamp(0.25, 3.0);
         cx.notify();
     }
     fn set_fit(&mut self, fit: u8, cx: &mut Context<Self>) {
-        self.fit = fit;
+        self.reader.fit = fit;
         cx.notify();
     }
     fn jump_page(&mut self, cx: &mut Context<Self>) {
         match self.page_input.read(cx).value().trim().parse::<usize>() {
-            Ok(page) if page > 0 && page <= self.pages.len() => {
-                self.page = page - 1;
-                self.page_list.scroll_to(ListOffset {
-                    item_ix: self.page,
-                    offset_in_item: px(0.),
-                });
+            Ok(page) if page > 0 && page <= self.reader.pages.len() => {
+                self.go_to_page(page - 1, cx);
             }
-            _ => self.show_notice(format!("Enter a page from 1 to {}.", self.pages.len()), cx),
+            _ => self.show_notice(
+                format!("Enter a page from 1 to {}.", self.reader.pages.len()),
+                cx,
+            ),
         }
+        cx.notify();
+    }
+    fn go_to_page(&mut self, page: usize, cx: &mut Context<Self>) {
+        self.reader.page = page;
+        self.reader.page_list.scroll_to(ListOffset {
+            item_ix: page,
+            offset_in_item: px(0.),
+        });
         cx.notify();
     }
     fn page_and_zoom_controls(
@@ -382,18 +345,18 @@ impl Viewer {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        if self.page_input_page != Some(self.page) {
+        if self.page_input_page != Some(self.reader.page) {
             self.page_input.update(cx, |input, cx| {
-                input.set_value((self.page + 1).to_string(), window, cx);
+                input.set_value((self.reader.page + 1).to_string(), window, cx);
             });
-            self.page_input_page = Some(self.page);
+            self.page_input_page = Some(self.reader.page);
         }
         let viewer = cx.entity().downgrade();
         let zoom_focus = self.focus.clone();
-        let zoom_label = match self.fit {
+        let zoom_label = match self.reader.fit {
             1 => "Fit width".to_owned(),
             2 => "Fit page".to_owned(),
-            _ => format!("{:.0}%", self.zoom * 100.),
+            _ => format!("{:.0}%", self.reader.zoom * 100.),
         };
         let compact = toolbar_width < px(900.);
         let tight = toolbar_width < TIGHT_DOCUMENT_TOOLBAR_WIDTH;
@@ -413,7 +376,7 @@ impl Viewer {
             .child(
                 toolbar_icon_button("previous-page", "icons/arrow-left.svg", "Previous page")
                     .size(icon_size)
-                    .disabled(self.page == 0)
+                    .disabled(self.reader.page == 0)
                     .on_click(cx.listener(|this, _, _, cx| this.move_page(-1, cx))),
             )
             .child(
@@ -434,13 +397,13 @@ impl Viewer {
                     .child(
                         div()
                             .text_size(px(13.))
-                            .child(format!("/ {}", self.pages.len())),
+                            .child(format!("/ {}", self.reader.pages.len())),
                     ),
             )
             .child(
                 toolbar_icon_button("next-page", "icons/arrow-right.svg", "Next page")
                     .size(icon_size)
-                    .disabled(self.page + 1 >= self.pages.len())
+                    .disabled(self.reader.page + 1 >= self.reader.pages.len())
                     .on_click(cx.listener(|this, _, _, cx| this.move_page(1, cx))),
             )
             .child(div().w(px(1.)).h(px(18.)).bg(cx.theme().border))
@@ -490,34 +453,23 @@ impl Viewer {
             .child(
                 toolbar_icon_button("fit-width", "icons/fit-width.svg", "Fit width")
                     .size(icon_size)
-                    .selected(self.fit == 1)
+                    .selected(self.reader.fit == 1)
                     .on_click(cx.listener(|this, _, _, cx| this.set_fit(1, cx))),
             )
             .child(
                 toolbar_icon_button("fit-page", "icons/fit-page.svg", "Fit page")
                     .size(icon_size)
-                    .selected(self.fit == 2)
+                    .selected(self.reader.fit == 2)
                     .on_click(cx.listener(|this, _, _, cx| this.set_fit(2, cx))),
             )
             .into_any_element()
     }
     pub(crate) fn home(&mut self, cx: &mut Context<Self>) {
-        self.text_reader = None;
-        self.clear_document_selection();
-        self.save_position();
-        self.search.cancel();
-        self.pages.clear();
-        self.sheets.clear();
-        self.format = None;
-        for image in self.images.clear() {
-            cx.drop_image(image, None);
-        }
-        self.generation += 1;
-        self.load_task = None;
-        self.text_preview = None;
-        self.loading = false;
-        self.current = None;
-        self.document = None;
+        self.cancel_session_restore();
+        self.show_welcome = true;
+        self.park_reader();
+        self.reset_reader_tasks(cx);
+        self.files_sidebar.refresh_document_highlight();
         cx.notify();
     }
     pub fn open_dialog(&mut self, window: &Window, cx: &mut Context<Self>) {
@@ -559,15 +511,47 @@ impl Viewer {
         .detach();
     }
     pub fn open_path(&mut self, path: PathBuf, cx: &mut Context<Self>) {
-        self.load_path(path, None, cx);
+        self.cancel_session_restore();
+        match self.preferences.startup.open_in {
+            OpenDestination::CurrentTab => self.load_path_as(path, None, OpenMode::Auto, true, cx),
+            OpenDestination::NewTab => self.load_path_as(path, None, OpenMode::Auto, false, cx),
+            OpenDestination::NewWindow => {
+                let paths = self.paths.clone();
+                if let Err(error) = open_viewer_window(
+                    paths,
+                    Some(LaunchTarget::Document(path, OpenMode::Auto)),
+                    false,
+                    cx,
+                ) {
+                    self.show_notice(format!("Cannot open a new window: {error:#}"), cx);
+                }
+            }
+        }
     }
-    pub(super) fn load_path(
+
+    pub(super) fn reload_with_delimiter(
         &mut self,
         path: PathBuf,
-        delimiter: Option<u8>,
+        delimiter: u8,
         cx: &mut Context<Self>,
     ) {
-        self.load_path_as(path, delimiter, OpenMode::Auto, cx);
+        self.cancel_session_restore();
+        self.load_path_as(path, Some(delimiter), OpenMode::Auto, true, cx);
+    }
+
+    fn restore_next_document(&mut self, cx: &mut Context<Self>) {
+        self.restoring_session = !self.restore_queue.is_empty();
+        if let Some(path) = self.restore_queue.pop() {
+            self.load_path_as(path, None, OpenMode::Auto, false, cx);
+        }
+    }
+
+    fn cancel_session_restore(&mut self) {
+        if std::mem::take(&mut self.restoring_session) {
+            self.restore_queue.clear();
+            self.load_task = None;
+            self.loading = false;
+        }
     }
 
     fn load_path_as(
@@ -575,11 +559,17 @@ impl Viewer {
         path: PathBuf,
         delimiter: Option<u8>,
         mode: OpenMode,
+        replace_tab: bool,
         cx: &mut Context<Self>,
     ) {
+        let reuse_tab = delimiter.is_none() && matches!(mode, OpenMode::Auto);
+        if reuse_tab && self.activate_tab(&path, cx) {
+            self.restore_next_document(cx);
+            return;
+        }
         self.save_position();
         let private = self.preferences.history.private_reading
-            || (delimiter.is_some() && self.document_private);
+            || (delimiter.is_some() && self.reader.document_private);
         let state = self.paths.state.clone();
         let generation = self.generation;
         let folder_revision = self.files_sidebar.revision;
@@ -627,30 +617,12 @@ impl Viewer {
                 this.loading = false;
                 match result {
                     Ok((document, path, files, saved, revision, text_reader)) => {
-                        this.clear_document_selection();
-                        this.search.cancel();
-                        this.generation += 1;
-                        this.page = 0;
-                        this.page_input_page = None;
-                        this.page_width = 0;
-                        this.document_scroll = DocumentScroll::default();
-                        this.pending.clear();
-                        this.render_errors.clear();
-                        this.active_sheet = 0;
-                        this.spreadsheet_scroll = SpreadsheetScroll::default();
-                        this.row = 0;
-                        this.grid_rows.clear();
-                        this.grid_pending = false;
-                        this.grid_error = None;
-                        this.loaded_columns = 0..0;
-                        this.grid_scroll = UniformListScrollHandle::new();
-                        this.selection = None;
-                        this.selected_text.clear();
-                        for image in this.images.clear() {
-                            cx.drop_image(image, None);
+                        if reuse_tab && this.activate_tab(&path, cx) {
+                            this.restore_next_document(cx);
+                            return;
                         }
-                        this.text_scroll = ScrollHandle::new();
-                        this.text_preview = document.plain_text().map(|text| {
+                        this.start_reader(&path, replace_tab, cx);
+                        this.reader.text_preview = document.plain_text().map(|text| {
                             if text.contents.is_empty() {
                                 return "This file is empty.".into();
                             }
@@ -672,37 +644,40 @@ impl Viewer {
                             format!("{header}{fence}\n{}\n{fence}", text.contents).into()
                         });
                         this.files_sidebar.document_opened(&path, files, folder_revision);
-                        this.pages = document.pages();
-                        this.sheets = document.sheets();
-                        this.format = Some(document.format);
-                        this.text_reader = text_reader;
-                        this.active_sheet = document.active_sheet();
+                        this.reader.pages = document.pages();
+                        this.reader.sheets = document.sheets();
+                        this.reader.format = Some(document.format);
+                        this.reader.text_reader = text_reader;
+                        this.reader.active_sheet = document.active_sheet();
                         if let Some(saved) = saved {
-                            this.page = saved.page.min(this.pages.len().saturating_sub(1));
-                            this.zoom = if saved.zoom.is_finite() {
+                            this.reader.page = saved.page.min(this.reader.pages.len().saturating_sub(1));
+                            this.reader.zoom = if saved.zoom.is_finite() {
                                 saved.zoom.clamp(0.25, 3.)
                             } else {
                                 1.
                             };
-                            this.fit = saved.fit.min(2);
-                            if let Some(sheet) = this.sheets.get(this.active_sheet) {
-                                this.row = saved.row.min(sheet.rows.saturating_sub(1));
-                                this.spreadsheet_scroll
+                            this.reader.fit = saved.fit.min(2);
+                            if let Some(sheet) = this.reader.sheets.get(this.reader.active_sheet) {
+                                this.reader.row = saved.row.min(sheet.rows.saturating_sub(1));
+                                this.reader.spreadsheet_scroll
                                     .jump_to_column(saved.column.min(sheet.columns.saturating_sub(1)));
-                                this.grid_scroll
-                                    .scroll_to_item(this.row, ScrollStrategy::Top);
+                                this.reader.grid_scroll
+                                    .scroll_to_item(this.reader.row, ScrollStrategy::Top);
                             }
                         }
-                        this.page_list.reset(this.pages.len());
-                        this.page_list.scroll_to_reveal_item(this.page);
-                        this.page_list.set_scroll_handler(cx.listener(
-                            |this, event: &ListScrollEvent, _, cx| {
-                                this.page = event.visible_range.start;
-                                cx.notify();
+                        this.reader.page_list.reset(this.reader.pages.len());
+                        this.reader.page_list.scroll_to_reveal_item(this.reader.page);
+                        let id = this.reader.id;
+                        this.reader.page_list.set_scroll_handler(cx.listener(
+                            move |this, event: &ListScrollEvent, _, cx| {
+                                if this.reader.id == id {
+                                    this.reader.page = event.visible_range.start;
+                                    cx.notify();
+                                }
                             },
                         ));
-                        this.document_private = private;
-                        this.position_revision = revision;
+                        this.reader.document_private = private;
+                        this.reader.position_revision = revision;
                         if !private {
                             let preferences = &this.preferences.history;
                             let limit = preferences
@@ -712,16 +687,18 @@ impl Viewer {
                                 tracing::warn!(%error, "History could not be saved");
                             }
                         }
-                        this.current = Some(path);
-                        this.document = Some(Arc::new(Mutex::new(document)));
+                        this.reader.current = Some(path);
+                        this.reader.document = Some(Arc::new(Mutex::new(document)));
                     }
-                    Err(error) => {
+                    Err(error) if !this.restoring_session => {
                         this.show_document_error(format!("Cannot open {filename}: {error}."), cx);
                         if !private {
                             tracing::warn!(error = %format_args!("{error:#}"), "Cannot open document");
                         }
                     }
+                    Err(_) => {}
                 }
+                this.restore_next_document(cx);
                 cx.notify();
             });
         }));
@@ -731,27 +708,29 @@ impl Viewer {
 impl Render for Viewer {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.sync_files_path(window, cx);
-        if let Some(page) = self.document_scroll.take_scrollbar_page() {
-            self.page = page;
+        if let Some(page) = self.reader.document_scroll.take_scrollbar_page() {
+            self.reader.page = page;
         }
         let reader_width = self.reader_pane_width(window);
         let toolbar_above_drawer = reader_width < MIN_DOCUMENT_TOOLBAR_WIDTH;
         let content = div()
+            .relative()
             .size_full()
             .bg(cx.theme().background)
             .text_color(cx.theme().foreground)
             .id("viewer")
-            .key_context(if !self.pages.is_empty() {
+            .key_context(if !self.reader.pages.is_empty() {
                 "DuxViewer PaginatedDocument ScrollableDocument"
-            } else if self.text_preview.is_some() {
+            } else if self.reader.text_preview.is_some() {
                 "DuxViewer ScrollableDocument"
-            } else if !self.sheets.is_empty() {
+            } else if !self.reader.sheets.is_empty() {
                 "DuxViewer Spreadsheet"
             } else {
                 "DuxViewer"
             })
             .track_focus(&self.focus)
             .on_action(cx.listener(|this, _: &Open, window, cx| this.open_dialog(window, cx)))
+            .on_action(cx.listener(|this, _: &CloseTab, _, cx| this.close_current_tab(cx)))
             .on_action(cx.listener(|this, _: &FocusFilesPath, window, cx| {
                 this.focus_files_path(window, cx);
             }))
@@ -770,7 +749,7 @@ impl Render for Viewer {
             .on_action(cx.listener(|this, _: &FitWidth, _, cx| this.set_fit(1, cx)))
             .on_action(cx.listener(|this, _: &FitPage, _, cx| this.set_fit(2, cx)))
             .on_action(cx.listener(|this, _: &CopyFilePath, _, cx| {
-                if let Some(path) = &this.current {
+                if let Some(path) = &this.reader.current {
                     cx.write_to_clipboard(ClipboardItem::new_string(
                         path.to_string_lossy().into_owned(),
                     ));
@@ -793,14 +772,11 @@ impl Render for Viewer {
                 cx.notify();
             }))
             .on_action(cx.listener(|this, _: &Dismiss, window, cx| {
-                this.document_selection = None;
-                this.selecting_text = false;
+                this.reader.document_selection = None;
+                this.reader.selecting_text = false;
                 this.clear_search(window, cx);
             }))
-            .on_action(cx.listener(|this, _: &Quit, window, _| {
-                this.finish_history();
-                window.remove_window();
-            }))
+            .on_action(cx.listener(|_, _: &Quit, _, cx| cx.quit()))
             .on_action(cx.listener(|this, _: &Find, window, cx| this.open_search(window, cx)))
             .on_action(cx.listener(|this, _: &NextResult, _, cx| this.search_result(1, cx)))
             .on_action(cx.listener(|this, _: &PreviousResult, _, cx| this.search_result(-1, cx)))
@@ -812,16 +788,16 @@ impl Render for Viewer {
             .on_action(cx.listener(|this, _: &ZoomOut, _, cx| this.zoom_by(0.8, cx)))
             .on_action(cx.listener(|this, _: &CopySelection, _, cx| this.copy_selection(cx)))
             .on_action(cx.listener(|this, _: &SelectDocumentText, _, cx| {
-                if let Some(page) = this.pages.len().checked_sub(1) {
+                if let Some(page) = this.reader.pages.len().checked_sub(1) {
                     use crate::core::document::text::{TextPosition, TextSelection};
-                    this.document_selection = Some(TextSelection {
+                    this.reader.document_selection = Some(TextSelection {
                         anchor: TextPosition { page: 0, offset: 0 },
                         head: TextPosition {
                             page,
                             offset: usize::MAX,
                         },
                     });
-                    this.selecting_text = false;
+                    this.reader.selecting_text = false;
                     cx.notify();
                 }
             }))
@@ -851,6 +827,7 @@ impl Render for Viewer {
                     .flex()
                     .flex_col()
                     .child(self.menu_bar(cx))
+                    .children(self.document_tabs(cx))
                     .child(
                         div()
                             .flex()
@@ -867,7 +844,7 @@ impl Render for Viewer {
                                     .min_h_0()
                                     .overflow_hidden()
                                     .when(
-                                        self.current.is_some() && toolbar_above_drawer,
+                                        self.reader.current.is_some() && toolbar_above_drawer,
                                         |content| {
                                             let width =
                                                 window.viewport_size().width - files::RAIL_WIDTH;
@@ -890,7 +867,7 @@ impl Render for Viewer {
                                                     .min_h_0()
                                                     .overflow_hidden()
                                                     .when(
-                                                        self.current.is_some()
+                                                        self.reader.current.is_some()
                                                             && !toolbar_above_drawer,
                                                         |reader| {
                                                             reader.child(self.toolbar(
@@ -949,28 +926,32 @@ impl Viewer {
                 .p_8()
                 .child("Opening document… You can open another file while this finishes.")
                 .into_any_element()
-        } else if let Some(reader) = &self.text_reader {
+        } else if self.reader.sheet_loading {
+            div().p_8().child("Opening sheet…").into_any_element()
+        } else if let Some(reader) = &self.reader.text_reader {
             self.text_reader(reader, window, cx)
-        } else if let Some(text) = self.text_preview.clone() {
+        } else if let Some(text) = self.reader.text_preview.clone() {
             div()
-                .id(("plain-text-scroll", self.generation))
+                .id(("plain-text-scroll", self.reader.id))
                 .size_full()
                 .overflow_y_scroll()
-                .track_scroll(&self.text_scroll)
+                .track_scroll(&self.reader.text_scroll)
                 .p_4()
                 .child(
-                    TextView::markdown(("plain-text", self.generation), text, window, cx)
+                    TextView::markdown(("plain-text", self.reader.id), text, window, cx)
                         .selectable(true)
                         .h_auto(),
                 )
-                .vertical_scrollbar(&self.text_scroll)
+                .vertical_scrollbar(&self.reader.text_scroll)
                 .into_any_element()
-        } else if !self.pages.is_empty() {
+        } else if !self.reader.pages.is_empty() {
             self.document_page(window, cx)
-        } else if !self.sheets.is_empty() {
+        } else if !self.reader.sheets.is_empty() {
             self.spreadsheet_page(window, cx)
-        } else {
+        } else if self.show_welcome {
             self.welcome(window, cx)
+        } else {
+            div().size_full().into_any_element()
         }
     }
 
@@ -1003,8 +984,11 @@ impl Viewer {
     pub(crate) fn clear_history(&mut self, scope: HistoryScope, cx: &mut Context<Self>) {
         match self.history.clear(scope) {
             Ok(()) => {
+                if matches!(scope, HistoryScope::Positions | HistoryScope::Session) {
+                    self.cancel_session_restore();
+                }
                 if matches!(scope, HistoryScope::Positions) {
-                    self.position_revision = None;
+                    self.disable_tab_history(false);
                     self.load_task = None;
                     self.loading = false;
                 }
@@ -1020,32 +1004,43 @@ impl Viewer {
         cx: &mut Context<Self>,
     ) {
         if preferences.private_reading && !self.preferences.history.private_reading {
-            self.document_private = true;
-            self.position_revision = None;
+            self.cancel_session_restore();
+            self.disable_tab_history(true);
             self.load_task = None;
             self.loading = false;
         }
-        if let Err(error) = self.history.trim_recent(preferences.recent_limit) {
+        if preferences.recent_limit != self.preferences.history.recent_limit
+            && let Err(error) = self.history.trim_recent(preferences.recent_limit)
+        {
             self.show_notice(format!("Cannot apply the recent-file limit: {error:#}"), cx);
         }
     }
 
     fn save_position(&mut self) {
-        if self.pages.is_empty() && self.sheets.is_empty() {
+        if self.reader.pages.is_empty() && self.reader.sheets.is_empty() {
             return;
         }
-        if let (Some(path), Some(revision)) = (&self.current, self.position_revision) {
+        if let (Some(path), Some(revision)) = (&self.reader.current, self.reader.position_revision)
+        {
             let position = ReadingPosition {
-                page: self.page,
-                sheet: self.active_sheet,
-                row: self.row,
-                column: self.spreadsheet_scroll.first_column(),
-                zoom: self.zoom,
-                fit: self.fit,
+                page: self.reader.page,
+                sheet: self.reader.active_sheet,
+                row: self.reader.row,
+                column: self.reader.spreadsheet_scroll.first_column(),
+                zoom: self.reader.zoom,
+                fit: self.reader.fit,
             };
             if let Err(error) = self.history.set_position(path, revision, position) {
                 tracing::warn!(%error, "Reading position could not be saved");
             }
+        }
+    }
+
+    fn remember_window(&self, window: &Window) {
+        if self.preferences.startup.remember_window
+            && let Err(error) = window_state::save(&self.paths.state, window)
+        {
+            tracing::warn!(%error, "Window bounds could not be saved");
         }
     }
 
@@ -1054,11 +1049,7 @@ impl Viewer {
             return;
         }
         self.history_finished = true;
-        if self.preferences.history.clear_on_exit {
-            if let Err(error) = self.history.clear_all() {
-                tracing::warn!(%error, "Document history could not be cleared on exit");
-            }
-        } else {
+        if !self.preferences.history.clear_on_exit {
             self.save_position();
         }
     }
@@ -1105,9 +1096,9 @@ impl Viewer {
         let view_focus = self.focus.clone();
         let theme_viewer = cx.entity().downgrade();
         let help_focus = self.focus.clone();
-        let has_file = self.current.is_some();
+        let has_file = self.reader.current.is_some();
         let has_search = self.has_searchable_document();
-        let has_pages = !self.pages.is_empty();
+        let has_pages = !self.reader.pages.is_empty();
         let bar = div()
             .w_full()
             .h(px(41.))
@@ -1145,6 +1136,7 @@ impl Viewer {
                     .dropdown_menu(move |menu, _, _| {
                         let menu = menu.action_context(file_focus.clone())
                             .menu("Open…", Box::new(Open))
+                            .menu_with_disabled("Close tab", Box::new(CloseTab), !has_file)
                             .menu("Home", Box::new(Home));
                         let menu = if has_file {
                             menu.menu("Copy file path", Box::new(CopyFilePath))
@@ -1342,12 +1334,13 @@ impl Viewer {
         let previous_file = self.file_neighbor(-1).is_some();
         let next_file = self.file_neighbor(1).is_some();
         let filename = self
+            .reader
             .current
             .as_ref()
             .and_then(|path| path.file_name())
             .map(|name| name.to_string_lossy().into_owned())
             .unwrap_or_else(|| "DuxViewer".into());
-        let has_pages = !self.pages.is_empty();
+        let has_pages = !self.reader.pages.is_empty();
         let show_search = self.has_searchable_document();
         let tight = width < TIGHT_DOCUMENT_TOOLBAR_WIDTH;
 
@@ -1435,6 +1428,92 @@ pub enum LaunchTarget {
     Folder(PathBuf),
 }
 
+fn open_viewer_window(
+    paths: AppPaths,
+    target: Option<LaunchTarget>,
+    startup: bool,
+    cx: &mut App,
+) -> anyhow::Result<()> {
+    let preferences = cx.global::<Preferences>().clone();
+    let bounds = (startup && preferences.startup.remember_window)
+        .then(|| window_state::restore(&paths.state, cx))
+        .flatten()
+        .unwrap_or_else(|| Bounds::centered(None, size(px(1100.), px(800.)), cx));
+    cx.open_window(
+        WindowOptions {
+            app_id: Some("dev.duxviewer.DuxViewer".into()),
+            window_min_size: Some(size(window_state::MIN_WIDTH, window_state::MIN_HEIGHT)),
+            window_bounds: Some(WindowBounds::Windowed(bounds)),
+            titlebar: Some(TitlebarOptions {
+                title: Some("DuxViewer".into()),
+                ..Default::default()
+            }),
+            ..Default::default()
+        },
+        move |window, cx| {
+            window.set_window_title("DuxViewer");
+            let viewer = cx.new(|cx| {
+                let mut viewer = Viewer::new(paths, preferences, window, cx);
+                cx.observe_global_in::<Preferences>(window, |viewer, window, cx| {
+                    let preferences = cx.global::<Preferences>().clone();
+                    let enable_window_restore = preferences.startup.remember_window
+                        && !viewer.preferences.startup.remember_window;
+                    viewer.apply_history_preferences(&preferences.history, cx);
+                    viewer.preferences = preferences;
+                    if enable_window_restore && window.is_window_active() {
+                        viewer.remember_window(window);
+                    }
+                    cx.notify();
+                })
+                .detach();
+                cx.observe_window_bounds(window, |viewer, window, _| {
+                    if window.is_window_active() {
+                        viewer.remember_window(window);
+                    }
+                })
+                .detach();
+                cx.observe_window_activation(window, |viewer, window, cx| {
+                    if window.is_window_active() {
+                        viewer.history = History::load(&viewer.paths.state);
+                        viewer.remember_window(window);
+                        cx.notify();
+                    }
+                })
+                .detach();
+                cx.on_app_quit(|viewer: &mut Viewer, _| {
+                    viewer.finish_history();
+                    std::future::ready(())
+                })
+                .detach();
+                match target {
+                    Some(LaunchTarget::Document(path, mode)) => {
+                        viewer.load_path_as(path, None, mode, false, cx);
+                    }
+                    Some(LaunchTarget::Folder(path)) => {
+                        viewer.browse_folder(path, None, cx);
+                    }
+                    None if startup
+                        && viewer.preferences.startup.restore_session
+                        && !viewer.preferences.history.private_reading
+                        && !viewer.preferences.history.clear_on_exit =>
+                    {
+                        viewer.restore_queue = viewer.history.session().to_vec();
+                        viewer.restore_next_document(cx);
+                    }
+                    None => {}
+                }
+                viewer
+            });
+            viewer.update(cx, |viewer, cx| {
+                viewer.focus.focus(window);
+                viewer.watch_folder(cx);
+            });
+            cx.new(|cx| Root::new(viewer, window, cx))
+        },
+    )?;
+    Ok(())
+}
+
 pub fn run(target: Option<LaunchTarget>) {
     let paths = match AppPaths::discover() {
         Ok(paths) => paths,
@@ -1466,6 +1545,7 @@ pub fn run(target: Option<LaunchTarget>) {
             ]);
             let preferences = Preferences::load(&paths.config);
             shortcuts::install(&preferences.shortcuts, cx);
+            cx.set_global(preferences);
             let appearance = BundledTheme::load(&paths.config).config();
             BundledTheme::apply(&appearance, None, cx);
             cx.on_window_closed(|cx| {
@@ -1474,45 +1554,17 @@ pub fn run(target: Option<LaunchTarget>) {
                 }
             })
             .detach();
-            let bounds = Bounds::centered(None, size(px(1100.), px(800.)), cx);
-            if let Err(error) = cx.open_window(
-                WindowOptions {
-                    app_id: Some("dev.duxviewer.DuxViewer".into()),
-                    window_min_size: Some(size(px(680.), px(480.))),
-                    window_bounds: Some(WindowBounds::Windowed(bounds)),
-                    titlebar: Some(TitlebarOptions {
-                        title: Some("DuxViewer".into()),
-                        ..Default::default()
-                    }),
-                    ..Default::default()
-                },
-                move |window, cx| {
-                    window.set_window_title("DuxViewer");
-                    let viewer = cx.new(|cx| {
-                        let mut viewer = Viewer::new(paths, preferences, window, cx);
-                        cx.on_app_quit(|viewer: &mut Viewer, _| {
-                            viewer.finish_history();
-                            std::future::ready(())
-                        })
-                        .detach();
-                        match target {
-                            Some(LaunchTarget::Document(path, mode)) => {
-                                viewer.load_path_as(path, None, mode, cx);
-                            }
-                            Some(LaunchTarget::Folder(path)) => {
-                                viewer.browse_folder(path, None, cx);
-                            }
-                            None => {}
-                        }
-                        viewer
-                    });
-                    viewer.update(cx, |viewer, cx| {
-                        viewer.focus.focus(window);
-                        viewer.watch_folder(cx);
-                    });
-                    cx.new(|cx| Root::new(viewer, window, cx))
-                },
-            ) {
+            let state = paths.state.clone();
+            cx.on_app_quit(move |cx| {
+                if cx.global::<Preferences>().history.clear_on_exit
+                    && let Err(error) = History::load(&state).clear_all()
+                {
+                    tracing::warn!(%error, "Document history could not be cleared on exit");
+                }
+                std::future::ready(())
+            })
+            .detach();
+            if let Err(error) = open_viewer_window(paths, target, true, cx) {
                 tracing::error!(%error, "Cannot open application window");
                 cx.quit();
             }
