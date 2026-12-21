@@ -2,7 +2,7 @@ use crate::core::document::opened::OpenedDocument;
 use crate::core::document::{Format, PageSize, Sheet};
 use crate::core::services::folder;
 use crate::core::services::{
-    history::{History, HistoryScope, ReadingPosition},
+    history::{Bookmark, History, HistoryScope, ReadingPosition},
     paths::AppPaths,
 };
 use crate::pages::document::{DocumentScroll, PageRenderKey};
@@ -19,6 +19,7 @@ use gpui_component::{
     button::{Button, ButtonVariants},
 };
 use std::sync::{Arc, Mutex};
+mod bookmarks;
 pub mod branding;
 mod files;
 mod search;
@@ -118,6 +119,7 @@ actions!(
         ClearRecentFiles,
         ClearReadingPositions,
         ClearSessionHistory,
+        ToggleBookmark,
         PreviousFile,
         NextFile,
         Home,
@@ -566,7 +568,19 @@ impl Viewer {
         replace_tab: bool,
         cx: &mut Context<Self>,
     ) {
-        let reuse_tab = delimiter.is_none() && matches!(mode, OpenMode::Auto);
+        self.load_document(path, delimiter, mode, replace_tab, None, cx);
+    }
+
+    fn load_document(
+        &mut self,
+        path: PathBuf,
+        delimiter: Option<u8>,
+        mode: OpenMode,
+        replace_tab: bool,
+        bookmark: Option<Bookmark>,
+        cx: &mut Context<Self>,
+    ) {
+        let reuse_tab = bookmark.is_none() && delimiter.is_none() && matches!(mode, OpenMode::Auto);
         if reuse_tab && self.activate_tab(&path, cx) {
             self.restore_next_document(cx);
             return;
@@ -576,6 +590,8 @@ impl Viewer {
             || (delimiter.is_some() && self.reader.document_private);
         let reading = self.preferences.reading.clone();
         let remember_position = reading.remember_position;
+        let bookmark = bookmark.filter(|_| !private);
+        let bookmark_scroll = bookmark.as_ref().map(|bookmark| bookmark.scroll);
         let state = self.paths.state.clone();
         let generation = self.generation;
         let folder_revision = self.files_sidebar.revision;
@@ -590,9 +606,16 @@ impl Viewer {
             let started = std::time::Instant::now();
             let path = path.canonicalize()?;
             let mut document = OpenedDocument::open_as(&path, delimiter, mode)?;
+            if let Some(bookmark) = &bookmark {
+                anyhow::ensure!(
+                    bookmark.position.page < document.pages().len(),
+                    "The bookmarked page no longer exists"
+                );
+            }
             let history = (!private).then(|| History::load(&state));
-            let saved = history.as_ref().filter(|_| remember_position)
-                .and_then(|history| history.position(&path).cloned());
+            let saved = bookmark
+                .map(|bookmark| bookmark.position)
+                .or_else(|| history.as_ref().filter(|_| remember_position).and_then(|history| history.position(&path).cloned()));
             let revision = history.as_ref().map(History::position_revision);
             if let Some(saved) = &saved && document.format == Format::Excel {
                 document.switch_sheet(saved.sheet.min(document.sheets().len().saturating_sub(1)))?;
@@ -631,6 +654,9 @@ impl Viewer {
                             return;
                         }
                         this.start_reader(&path, replace_tab, cx);
+                        if let Some(scroll) = bookmark_scroll {
+                            this.reader.document_scroll.restore_bookmark(scroll);
+                        }
                         this.reader.text_preview = document.plain_text().map(|text| {
                             if text.contents.is_empty() {
                                 return "This file is empty.".into();
@@ -658,7 +684,10 @@ impl Viewer {
                         this.reader.format = Some(document.format);
                         this.reader.text_reader = text_reader;
                         this.reader.active_sheet = document.active_sheet();
-                        (this.reader.fit, this.reader.zoom) = reading.opening_zoom(saved.as_ref());
+                        (this.reader.fit, this.reader.zoom) = match (bookmark_scroll, saved.as_ref()) {
+                            (Some(_), Some(saved)) => (ZoomMode::from_history(saved.fit), saved.zoom.clamp(0.25, 3.)),
+                            _ => reading.opening_zoom(saved.as_ref()),
+                        };
                         if let Some(saved) = saved {
                             this.reader.page = saved.page.min(this.reader.pages.len().saturating_sub(1));
                             if let Some(sheet) = this.reader.sheets.get(this.reader.active_sheet) {
@@ -735,6 +764,7 @@ impl Render for Viewer {
             .on_action(cx.listener(|this, _: &ClearSessionHistory, _, cx| {
                 this.clear_history(HistoryScope::Session, cx)
             }))
+            .on_action(cx.listener(|this, _: &ToggleBookmark, _, cx| this.toggle_bookmark(cx)))
             .on_action(cx.listener(|this, _: &PreviousFile, _, cx| this.neighbor(-1, cx)))
             .on_action(cx.listener(|this, _: &NextFile, _, cx| this.neighbor(1, cx)))
             .on_action(cx.listener(|this, _: &Home, _, cx| this.home(cx)))
@@ -1196,6 +1226,7 @@ impl Viewer {
                             .menu_with_disabled("Clear session history", Box::new(ClearSessionHistory), !has_session)
                     }),
             )
+            .child(self.bookmarks_menu(cx))
             .child(
                 Button::new("view-menu")
                     .ghost()

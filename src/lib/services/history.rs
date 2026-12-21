@@ -41,11 +41,26 @@ impl Default for ReadingPosition {
     }
 }
 
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub(crate) struct Bookmark {
+    pub path: PathBuf,
+    pub position: ReadingPosition,
+    pub scroll: BookmarkScroll,
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+pub(crate) struct BookmarkScroll {
+    pub page_width: u32,
+    pub x: f32,
+    pub y_in_page: f32,
+}
+
 #[derive(Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 struct HistoryData {
     recent: Vec<PathBuf>,
     positions: Vec<(PathBuf, ReadingPosition)>,
+    bookmarks: Vec<Bookmark>,
     session: Vec<PathBuf>,
     session_owner: String,
     position_revision: u64,
@@ -134,6 +149,37 @@ impl History {
         self.data.position_revision
     }
 
+    pub(crate) fn bookmarks(&self) -> &[Bookmark] {
+        &self.data.bookmarks
+    }
+
+    pub(crate) fn has_bookmark(&self, path: &Path, page: usize) -> bool {
+        self.bookmarks()
+            .iter()
+            .any(|bookmark| bookmark.path == path && bookmark.position.page == page)
+    }
+
+    pub(crate) fn add_bookmark(&mut self, bookmark: Bookmark) -> Result<()> {
+        self.update(|data, _| {
+            if data.bookmarks.iter().any(|existing| {
+                existing.path == bookmark.path && existing.position.page == bookmark.position.page
+            }) {
+                return false;
+            }
+            data.bookmarks.insert(0, bookmark);
+            true
+        })
+    }
+
+    pub(crate) fn remove_bookmark(&mut self, path: &Path, page: usize) -> Result<()> {
+        self.update(|data, _| {
+            let count = data.bookmarks.len();
+            data.bookmarks
+                .retain(|bookmark| bookmark.path != path || bookmark.position.page != page);
+            data.bookmarks.len() != count
+        })
+    }
+
     pub fn touch(&mut self, path: &Path, recent_limit: Option<usize>) -> Result<()> {
         self.update(|data, session_owner| {
             if let Some(limit) = recent_limit {
@@ -198,6 +244,7 @@ impl History {
     pub fn clear_all(&mut self) -> Result<()> {
         self.update(|data, _| {
             *data = HistoryData {
+                bookmarks: std::mem::take(&mut data.bookmarks),
                 position_revision: data.position_revision.wrapping_add(1),
                 ..HistoryData::default()
             };
@@ -250,6 +297,48 @@ mod tests {
         let history = History::load(temp.path());
         assert_eq!(history.session(), [second_path, first_path]);
         assert!(history.recent().is_empty());
+    }
+
+    #[test]
+    fn bookmarks_survive_history_writes_and_reopening() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("reader.pdf");
+        let bookmark = |page| Bookmark {
+            path: path.clone(),
+            position: ReadingPosition {
+                page,
+                fit: 0,
+                zoom: 1.5,
+                ..ReadingPosition::default()
+            },
+            scroll: BookmarkScroll {
+                page_width: 1080,
+                x: -42.,
+                y_in_page: 183.5,
+            },
+        };
+        let mut history = History::load(temp.path());
+        let mut other = History::load(temp.path());
+        history.add_bookmark(bookmark(1)).unwrap();
+        other.add_bookmark(bookmark(2)).unwrap();
+        other.add_bookmark(bookmark(2)).unwrap();
+        history.clear_all().unwrap();
+
+        let mut reopened = History::load(temp.path());
+        assert_eq!(reopened.bookmarks().len(), 2);
+        let saved = &reopened.bookmarks()[0];
+        assert_eq!(saved.path, path);
+        assert_eq!(saved.position.page, 2);
+        assert_eq!(saved.position.fit, 0);
+        assert_eq!(saved.position.zoom, 1.5);
+        assert_eq!(saved.scroll.page_width, 1080);
+        assert_eq!(saved.scroll.x, -42.);
+        assert_eq!(saved.scroll.y_in_page, 183.5);
+
+        reopened.remove_bookmark(&path, 2).unwrap();
+        let reopened = History::load(temp.path());
+        assert!(!reopened.has_bookmark(&path, 2));
+        assert!(reopened.has_bookmark(&path, 1));
     }
 
     #[test]

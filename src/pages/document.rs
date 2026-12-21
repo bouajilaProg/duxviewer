@@ -1,6 +1,7 @@
 use crate::app::{Viewer, settings::ZoomMode};
 use crate::core::document::text::{PageText, TextPosition, TextSelection};
 use crate::core::document::{PagePixels, PageSize, SearchRect};
+use crate::core::services::history::BookmarkScroll;
 use gpui::{prelude::*, *};
 use gpui_component::{
     ActiveTheme,
@@ -226,6 +227,7 @@ pub(crate) struct DocumentScroll {
     crop_changed: bool,
     navigation: Option<(usize, Option<SearchRect>)>,
     last_page_turn: Option<Instant>,
+    bookmark_scroll: Option<BookmarkScroll>,
 }
 
 impl DocumentScroll {
@@ -236,6 +238,27 @@ impl DocumentScroll {
             scroll_item: self.scroll_item.clone(),
             pages: pages.clone(),
         }
+    }
+
+    pub(crate) fn bookmark_scroll(&self, width: u32, top: ListOffset) -> BookmarkScroll {
+        BookmarkScroll {
+            page_width: width,
+            x: self.horizontal.offset().x.into(),
+            y_in_page: top.offset_in_item.into(),
+        }
+    }
+
+    pub(crate) fn restore_bookmark(&mut self, scroll: BookmarkScroll) {
+        self.bookmark_scroll = Some(scroll);
+    }
+
+    fn take_bookmark_offset(&mut self, page: usize, width: u32) -> Option<Pixels> {
+        let scroll = self.bookmark_scroll.take()?;
+        let scale = width as f32 / scroll.page_width.max(1) as f32;
+        let x = (scroll.x * scale).min(0.);
+        let page_height = self.starts[page + 1] - self.starts[page];
+        self.horizontal.set_offset(point(px(x), px(0.)));
+        Some(px(scroll.y_in_page * scale).clamp(px(0.), page_height))
     }
 }
 
@@ -249,13 +272,13 @@ struct DocumentScrollbarHandle {
 
 impl DocumentScrollbarHandle {
     fn max_y(&self) -> Pixels {
-        (self.content_size().height - self.reader.pages.viewport_bounds().size.height).max(px(0.))
+        (self.content_size().height - self.pages.viewport_bounds().size.height).max(px(0.))
     }
 }
 
 impl ScrollbarHandle for DocumentScrollbarHandle {
     fn offset(&self) -> Point<Pixels> {
-        let top = self.reader.pages.logical_scroll_top();
+        let top = self.pages.logical_scroll_top();
         let start = self
             .starts
             .get(top.item_ix)
@@ -279,7 +302,7 @@ impl ScrollbarHandle for DocumentScrollbarHandle {
                 .partition_point(|start| *start <= top)
                 .saturating_sub(1)
                 .min(self.starts.len() - 2);
-            self.reader.pages.scroll_to(ListOffset {
+            self.pages.scroll_to(ListOffset {
                 item_ix: item,
                 offset_in_item: top - self.starts[item],
             });
@@ -296,6 +319,11 @@ impl ScrollbarHandle for DocumentScrollbarHandle {
 }
 
 impl Viewer {
+    pub(crate) fn current_bookmark_layout(&self) -> Option<(u32, ListOffset)> {
+        let frame = self.reader.document_scroll.layout.as_ref()?.frames.get(self.reader.page)?;
+        Some((f32::from(frame.full_size.width) as u32, self.reader.page_list.logical_scroll_top()))
+    }
+
     pub(crate) fn sync_document_scroll(&mut self) {
         let Some(item) = self.reader.document_scroll.scroll_item.take() else {
             return;
@@ -445,6 +473,12 @@ impl Viewer {
                 scroll.horizontal.set_offset(point(px(0.), px(0.)));
             }
             scroll.spread = spread;
+        }
+        let layout = scroll.layout.as_ref().unwrap();
+        let item = settings.item(self.reader.page);
+        let bookmark_width = f32::from(layout.frames[self.reader.page].full_size.width) as u32;
+        if let Some(offset) = scroll.take_bookmark_offset(item, bookmark_width) {
+            self.reader.page_list.scroll_to(ListOffset { item_ix: item, offset_in_item: offset });
         }
         let layout = scroll.layout.as_ref().unwrap();
         if let Some((page, hit)) = scroll.navigation.take() {
@@ -1066,5 +1100,22 @@ mod tests {
         let view = frame.view_point(20., 30.);
         assert!(view.x >= px(0.) && view.y >= px(0.));
         assert_eq!(frame.document_point(view), point(20., 30.));
+    }
+}
+
+#[cfg(test)]
+mod bookmark_tests {
+    use super::*;
+
+    #[test]
+    fn bookmark_restores_scroll_at_the_laid_out_width() {
+        let mut source = DocumentScroll::default();
+        source.horizontal.set_offset(point(px(-80.), px(0.)));
+        let saved = source.bookmark_scroll(600, ListOffset { item_ix: 0, offset_in_item: px(160.) });
+        source.restore_bookmark(saved);
+        source.starts = Rc::from([px(0.), px(1200.)]);
+        assert_eq!(source.take_bookmark_offset(0, 900), Some(px(240.)));
+        assert_eq!(source.horizontal.offset().x, px(-120.));
+        assert_eq!(source.take_bookmark_offset(0, 900), None);
     }
 }
