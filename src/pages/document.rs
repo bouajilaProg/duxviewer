@@ -1317,6 +1317,7 @@ mod tests {
             width: 100,
             height: 100,
             rgba: vec![255; 100 * 100 * 4],
+            links: Vec::new(),
         };
         assert_eq!(Margins::detect(&pixels), Margins::default());
         for y in 30..90 {
@@ -1340,7 +1341,9 @@ mod tests {
 
 #[cfg(test)]
 mod bookmark_tests {
-    use super::*;
+    use super::DocumentScroll;
+    use gpui::{ListOffset, point, px};
+    use std::rc::Rc;
 
     #[test]
     fn bookmark_restores_scroll_at_the_laid_out_width() {
