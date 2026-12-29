@@ -771,7 +771,7 @@ impl Render for Viewer {
             .text_color(cx.theme().foreground)
             .id("viewer")
             .key_context(if !self.reader.pages.is_empty() {
-                "DuxViewer PaginatedDocument ScrollableDocument"
+                "DuxViewer PaginatedDocument ScrollableDocument ZoomableDocument"
             } else if self
                 .reader
                 .text_reader
