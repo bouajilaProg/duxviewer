@@ -1,0 +1,6 @@
+- zoom don't work for pdf using buttons
+- zoom markdown works but can't move to right in case of tables
+- add cursor to select box select in excel
+- txt file zoom is not working
+- zooming in pdf start normal then goes right sided
+- zoom is not working for csv/xslx
