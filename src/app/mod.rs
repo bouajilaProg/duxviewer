@@ -130,6 +130,7 @@ actions!(
         ScrollDown,
         ZoomIn,
         ZoomOut,
+        ToggleFullscreen,
         CopySelection,
         SelectDocumentText,
         CellUp,
@@ -810,6 +811,9 @@ impl Render for Viewer {
             .on_action(cx.listener(|this, _: &PreviousFile, _, cx| this.neighbor(-1, cx)))
             .on_action(cx.listener(|this, _: &NextFile, _, cx| this.neighbor(1, cx)))
             .on_action(cx.listener(|this, _: &Home, _, cx| this.home(cx)))
+            .on_action(cx.listener(|_, _: &ToggleFullscreen, window, _| {
+                window.toggle_fullscreen();
+            }))
             .on_action(
                 cx.listener(|this, _: &FitWidth, _, cx| this.set_fit(ZoomMode::FitWidth, cx)),
             )
@@ -1287,6 +1291,11 @@ impl Viewer {
                     .label("View")
                     .dropdown_menu(move |menu, window, cx| {
                         let viewer = theme_viewer.clone();
+                        let fullscreen_label = if window.is_fullscreen() {
+                            "Exit Fullscreen"
+                        } else {
+                            "Fullscreen"
+                        };
                         menu.action_context(view_focus.clone())
                             .menu_with_disabled("Find text…", Box::new(Find), !has_search)
                             .separator()
@@ -1294,6 +1303,8 @@ impl Viewer {
                             .menu_with_disabled("Zoom out", Box::new(ZoomOut), !has_pages)
                             .menu_with_disabled("Fit width", Box::new(FitWidth), !has_pages)
                             .menu_with_disabled("Fit page", Box::new(FitPage), !has_pages)
+                            .separator()
+                            .menu(fullscreen_label, Box::new(ToggleFullscreen))
                             .separator()
                             .submenu("Theme ›", window, cx, move |mut menu, _, cx| {
                                 for choice in BUNDLED_THEMES {

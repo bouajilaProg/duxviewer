@@ -145,6 +145,13 @@ pub(super) static SHORTCUT_GROUPS: &[(&str, &[Shortcut])] = &[
         "Application",
         &[
             shortcut!("home", "Home", Home, false, ["ctrl-h"]),
+            shortcut!(
+                "toggle_fullscreen",
+                "Toggle fullscreen",
+                ToggleFullscreen,
+                false,
+                ["f11"]
+            ),
             shortcut!("quit", "Quit", Quit, false, ["ctrl-q"]),
         ],
     ),
@@ -237,7 +244,7 @@ pub(super) fn install(overrides: &Overrides, cx: &mut App) {
                 "DuxViewer && ZoomableDocument && !Input"
             } else if shortcut.pages_only {
                 "DuxViewer && PaginatedDocument && !Input"
-            } else if shortcut.id == "focus_files_path"
+            } else if matches!(shortcut.id, "focus_files_path" | "toggle_fullscreen")
                 || (shortcut.defaults.contains(&key)
                     && matches!(
                         shortcut.id,

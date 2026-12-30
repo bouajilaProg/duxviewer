@@ -222,7 +222,12 @@ impl Preferences {
         let overrides = &mut preferences.shortcuts;
         let conflicts = shortcuts::conflicts(overrides);
         // A newly introduced default must not erase an existing custom binding.
-        for id in ["scroll_up", "scroll_down", "focus_files_path"] {
+        for id in [
+            "scroll_up",
+            "scroll_down",
+            "focus_files_path",
+            "toggle_fullscreen",
+        ] {
             if conflicts.contains(id) && !overrides.contains_key(id) {
                 overrides.insert(id.into(), None);
             }
@@ -1016,6 +1021,22 @@ mod tests {
         ARROW_PAGE_NAVIGATION_FILE, OpenDestination, Preferences, SHORTCUTS_FILE,
         StartupPreferences, shortcuts,
     };
+
+    #[test]
+    fn fullscreen_default_preserves_existing_f11_binding() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path();
+        let fullscreen = shortcuts::all()
+            .find(|shortcut| shortcut.id == "toggle_fullscreen")
+            .unwrap();
+        assert_eq!(fullscreen.keys(&Preferences::load(path).shortcuts), ["f11"]);
+
+        std::fs::write(path.join(SHORTCUTS_FILE), r#"{"find":"f11"}"#).unwrap();
+        let preferences = Preferences::load(path);
+        assert_eq!(preferences.shortcuts["find"].as_deref(), Some("f11"));
+        assert!(fullscreen.keys(&preferences.shortcuts).is_empty());
+        assert!(shortcuts::conflicts(&preferences.shortcuts).is_empty());
+    }
 
     #[test]
     fn startup_preferences_keep_existing_defaults_and_round_trip() {
