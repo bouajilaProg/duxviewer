@@ -17,7 +17,7 @@ pub struct TextReader {
     content: TextContent,
     page: usize,
     pub(crate) count: usize,
-    pending: bool,
+    pending_page: Option<usize>,
 }
 
 impl TextReader {
@@ -42,7 +42,7 @@ impl TextReader {
             content,
             page,
             count,
-            pending: false,
+            pending_page: None,
         })
     }
 
@@ -105,7 +105,7 @@ impl Viewer {
                                 .small()
                                 .ghost()
                                 .label("Previous page")
-                                .disabled(reader.pending || reader.page == 0)
+                                .disabled(reader.pending_page.is_some() || reader.page == 0)
                                 .on_click(
                                     cx.listener(|this, _, _, cx| this.move_text_page(-1, cx)),
                                 ),
@@ -116,7 +116,10 @@ impl Viewer {
                                 .small()
                                 .ghost()
                                 .label("Next page")
-                                .disabled(reader.pending || reader.page + 1 == reader.count)
+                                .disabled(
+                                    reader.pending_page.is_some()
+                                        || reader.page + 1 == reader.count,
+                                )
                                 .on_click(cx.listener(|this, _, _, cx| this.move_text_page(1, cx))),
                         ),
                 )
@@ -126,12 +129,12 @@ impl Viewer {
     }
 
     pub fn move_text_page(&mut self, delta: isize, cx: &mut Context<Self>) {
-        if let Some(page) = self
-            .reader
-            .text_reader
-            .as_ref()
-            .and_then(|reader| reader.page.checked_add_signed(delta))
-        {
+        if let Some(page) = self.reader.text_reader.as_ref().and_then(|reader| {
+            reader
+                .pending_page
+                .unwrap_or(reader.page)
+                .checked_add_signed(delta)
+        }) {
             self.go_to_text_page(page, cx);
         }
     }
@@ -140,44 +143,58 @@ impl Viewer {
         let Some(reader) = &mut self.reader.text_reader else {
             return;
         };
-        if reader.pending || page >= reader.count || page == reader.page {
+        if page >= reader.count || page == reader.pending_page.unwrap_or(reader.page) {
             return;
         }
         let Some(document) = self.reader.document.clone() else {
             return;
         };
-        reader.pending = true;
+        if reader.pending_page.replace(page).is_some() {
+            return;
+        }
+
         cx.notify();
         let id = self.reader.id;
-        let worker = cx.background_executor().spawn(async move {
-            let mut document = document
-                .lock()
-                .map_err(|_| anyhow::anyhow!("Document worker failed"))?;
-            document
-                .text_document_mut()
-                .ok_or_else(|| anyhow::anyhow!("No text document"))?
-                .read_page(page)
-        });
         cx.spawn(async move |this, cx| {
-            let result = worker.await;
-            let _ = this.update(cx, |this, cx| {
-                if let Some(reader) = this
-                    .reader_by_id(id)
-                    .and_then(|reader| reader.text_reader.as_mut())
-                {
-                    reader.pending = false;
-                    match result {
-                        Ok(content) => {
-                            reader.page = page;
-                            reader.content = TextContent::Source(content.into());
-                        }
-                        Err(error) => {
-                            this.show_notice(format!("Cannot load text page: {error:#}"), cx)
+            let mut page = page;
+            loop {
+                let document = document.clone();
+                let result = cx
+                    .background_executor()
+                    .spawn(async move {
+                        document
+                            .lock()
+                            .map_err(|_| anyhow::anyhow!("Document worker failed"))?
+                            .text_document_mut()
+                            .ok_or_else(|| anyhow::anyhow!("No text document"))?
+                            .read_page(page)
+                    })
+                    .await;
+                let Ok(Some(next)) = this.update(cx, |this, cx| {
+                    let reader = this.reader_by_id(id)?.text_reader.as_mut()?;
+                    let latest = reader.pending_page.take()?;
+                    if latest != page && latest != reader.page {
+                        reader.pending_page = Some(latest);
+                        return Some(latest);
+                    }
+                    if latest == page {
+                        match result {
+                            Ok(content) => {
+                                reader.page = page;
+                                reader.content = TextContent::Source(content.into());
+                            }
+                            Err(error) => {
+                                this.show_notice(format!("Cannot load text page: {error:#}"), cx);
+                            }
                         }
                     }
                     cx.notify();
-                }
-            });
+                    None
+                }) else {
+                    break;
+                };
+                page = next;
+            }
         })
         .detach();
     }
