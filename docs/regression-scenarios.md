@@ -83,28 +83,18 @@ Enter **Working** or **Not Working** in the Status cell after checking each row.
 | FILES-38 | See a removed file disappear without reopening the folder. | |  |
 | FILES-39 | See the empty-folder state for a folder with no supported files or subfolders. | |  |
 
-## Tabs, windows, and application actions
+## Windows and application actions
 
 | ID | Check | Status | Notes |
 | --- | --- | --- | --- |
-| TABS-01 | Open a second document into the current tab with that destination selected. | |  |
-| TABS-02 | Open a second document in a new tab with that destination selected. | |  |
-| TABS-03 | Open a second document in a new window with that destination selected. | |  |
-| TABS-04 | Click an inactive tab to switch to its document. | |  |
-| TABS-05 | Reopen a file already in a tab and activate that tab. | |  |
-| TABS-06 | Switch away and back and see the tab's previous page. | |  |
-| TABS-07 | Switch away and back and see the tab's previous zoom. | |  |
-| TABS-08 | Close an inactive tab using its close button. | |  |
-| TABS-09 | Close the active tab using its close button. | |  |
-| TABS-10 | Close the active tab from File → Close tab. | |  |
-| TABS-11 | Close the last tab and see the welcome view. | |  |
-| TABS-12 | Return Home using the File menu. | |  |
-| TABS-13 | Return Home with Ctrl+H. | |  |
-| TABS-14 | Copy the current document path using the File menu. | |  |
-| TABS-15 | Quit from the File menu. | |  |
-| TABS-16 | Quit with Ctrl+Q. | |  |
-| TABS-17 | Move focus forward with Tab. | |  |
-| TABS-18 | Move focus backward with Shift+Tab. | |  |
+| WINDOW-01 | Open a second document and see it replace the first in the same window. | | |
+| WINDOW-02 | Try to open an invalid document and keep reading the current document. | | |
+| WINDOW-03 | Select File → New Window and open a second document without changing the first window. | | |
+| WINDOW-04 | Return Home using the File menu or Ctrl+H and see the welcome view. | | |
+| WINDOW-05 | Replace a PDF while its link preview is open and see the preview disappear. | | Requires the `flag` feature. |
+| WINDOW-06 | Copy the current document path using the File menu. | | |
+| WINDOW-07 | Quit from the File menu or with Ctrl+Q. | | |
+| WINDOW-08 | Move focus forward with Tab and backward with Shift+Tab. | | |
 
 ## PDF and Word reading
 
@@ -355,7 +345,7 @@ Enter **Working** or **Not Working** in the Status cell after checking each row.
 | MARK-17 | Restore a saved text source page on reopen. | |  |
 | MARK-18 | Restore a saved spreadsheet sheet on reopen. | |  |
 | MARK-19 | Reopen a file from Recent → Session files. | |  |
-| MARK-20 | Restore open documents at startup with session restore enabled. | |  |
+| MARK-20 | Reopen only the most recent eligible document when startup restore is enabled. | |  |
 | MARK-21 | Skip session restore at startup with the preference disabled. | |  |
 | MARK-22 | Clear saved reading positions without clearing recents. | |  |
 | MARK-23 | Clear session history without clearing recents. | |  |

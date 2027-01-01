@@ -88,10 +88,7 @@ impl Preferences {
 #[cfg(test)]
 mod tests {
     use super::{ARROW_PAGE_NAVIGATION_FILE, Preferences, SHORTCUTS_FILE};
-    use crate::app::{
-        settings::{OpenDestination, preferences::StartupPreferences},
-        shortcuts,
-    };
+    use crate::app::{settings::preferences::StartupPreferences, shortcuts};
 
     #[test]
     fn fullscreen_default_preserves_existing_f11_binding() {
@@ -137,15 +134,22 @@ mod tests {
         assert!(!preferences.startup.restore_session);
         assert!(preferences.startup.show_welcome);
         assert!(!preferences.startup.remember_window);
-        assert!(preferences.startup.open_in == OpenDestination::CurrentTab);
         assert!(preferences.show_link_destinations);
+        assert_eq!(preferences.history.recent_limit, 4);
+
+        std::fs::write(
+            directory.path().join(SHORTCUTS_FILE),
+            r#"{"history":{"recent_limit":4},"startup":{"open_in":"new_tab","restore_session":true}}"#,
+        )
+        .unwrap();
+        preferences = Preferences::load(directory.path());
+        assert!(preferences.startup.restore_session);
         assert_eq!(preferences.history.recent_limit, 4);
 
         preferences.startup = StartupPreferences {
             restore_session: true,
             show_welcome: false,
             remember_window: true,
-            open_in: OpenDestination::NewWindow,
         };
         preferences.save(directory.path()).unwrap();
         assert!(Preferences::load(directory.path()) == preferences);
@@ -232,7 +236,7 @@ mod tests {
 
         let document = path.join("sample.pdf");
         let mut history = History::load(path);
-        history.record_tab(1, Some(&document), None, None).unwrap();
+        history.record_document(1, Some(&document), None).unwrap();
         history
             .set_position(
                 &document,

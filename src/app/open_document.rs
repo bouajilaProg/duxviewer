@@ -1,8 +1,4 @@
-use super::{
-    LaunchTarget, Viewer,
-    settings::{OpenDestination, ZoomMode},
-    startup::open_viewer_window,
-};
+use super::{Viewer, settings::ZoomMode, startup::open_viewer_window};
 use crate::core::{
     document::{
         Format,
@@ -61,20 +57,12 @@ impl Viewer {
     }
     pub fn open_path(&mut self, path: PathBuf, cx: &mut Context<Self>) {
         self.cancel_session_restore();
-        match self.preferences.startup.open_in {
-            OpenDestination::CurrentTab => self.load_path_as(path, None, OpenMode::Auto, true, cx),
-            OpenDestination::NewTab => self.load_path_as(path, None, OpenMode::Auto, false, cx),
-            OpenDestination::NewWindow => {
-                let paths = self.paths.clone();
-                if let Err(error) = open_viewer_window(
-                    paths,
-                    Some(LaunchTarget::Document(path, OpenMode::Auto)),
-                    false,
-                    cx,
-                ) {
-                    self.show_notice(format!("Cannot open a new window: {error:#}"), cx);
-                }
-            }
+        self.load_path_as(path, None, OpenMode::Auto, cx);
+    }
+
+    pub(super) fn open_new_window(&mut self, cx: &mut Context<Self>) {
+        if let Err(error) = open_viewer_window(self.paths.clone(), None, false, cx) {
+            self.show_notice(format!("Cannot open a new window: {error:#}"), cx);
         }
     }
 
@@ -85,19 +73,11 @@ impl Viewer {
         cx: &mut Context<Self>,
     ) {
         self.cancel_session_restore();
-        self.load_path_as(path, Some(delimiter), OpenMode::Auto, true, cx);
-    }
-
-    pub(super) fn restore_next_document(&mut self, cx: &mut Context<Self>) {
-        self.restoring_session = !self.restore_queue.is_empty();
-        if let Some(path) = self.restore_queue.pop() {
-            self.load_path_as(path, None, OpenMode::Auto, false, cx);
-        }
+        self.load_path_as(path, Some(delimiter), OpenMode::Auto, cx);
     }
 
     pub(super) fn cancel_session_restore(&mut self) {
         if std::mem::take(&mut self.restoring_session) {
-            self.restore_queue.clear();
             self.load_task = None;
             self.loading = false;
         }
@@ -108,10 +88,9 @@ impl Viewer {
         path: PathBuf,
         delimiter: Option<u8>,
         mode: OpenMode,
-        replace_tab: bool,
         cx: &mut Context<Self>,
     ) {
-        self.load_document(path, delimiter, mode, replace_tab, None, cx);
+        self.load_document(path, delimiter, mode, None, cx);
     }
 
     pub(super) fn load_document(
@@ -119,15 +98,9 @@ impl Viewer {
         path: PathBuf,
         delimiter: Option<u8>,
         mode: OpenMode,
-        replace_tab: bool,
         bookmark: Option<Bookmark>,
         cx: &mut Context<Self>,
     ) {
-        let reuse_tab = bookmark.is_none() && delimiter.is_none() && matches!(mode, OpenMode::Auto);
-        if reuse_tab && self.activate_tab(&path, cx) {
-            self.restore_next_document(cx);
-            return;
-        }
         self.save_position();
         let private = self.preferences.history.private_reading
             || (delimiter.is_some() && self.reader.document_private);
@@ -192,16 +165,8 @@ impl Viewer {
                 this.loading = false;
                 match result {
                     Ok((document, path, files, saved, revision, text_reader)) => {
-                        #[cfg(feature = "flag")]
-                        {
-                            this.linked_page_preview = None;
-                        }
-                        this.hovered_page_link = None;
-                        if reuse_tab && this.activate_tab(&path, cx) {
-                            this.restore_next_document(cx);
-                            return;
-                        }
-                        let replaced = this.start_reader(&path, replace_tab, cx);
+                        let had_document = this.reader.current.is_some();
+                        this.reset_reader(cx);
                         if let Some(scroll) = bookmark_scroll {
                             this.reader.document_scroll.restore_bookmark(scroll);
                         }
@@ -254,11 +219,10 @@ impl Viewer {
                         let preferences = &this.preferences.history;
                         let limit = preferences.recent_enabled.then_some(preferences.recent_limit);
                         let opened = (!private).then_some(path.as_path());
-                        if (opened.is_some() || replaced.is_some())
-                            && let Err(error) = this.history.record_tab(
+                        if (opened.is_some() || had_document)
+                            && let Err(error) = this.history.record_document(
                                 this.window.window_id().as_u64(),
                                 opened,
-                                replaced.as_deref(),
                                 limit,
                             )
                         {
@@ -275,7 +239,7 @@ impl Viewer {
                     }
                     Err(_) => {}
                 }
-                this.restore_next_document(cx);
+                this.restoring_session = false;
                 cx.notify();
             });
         }));

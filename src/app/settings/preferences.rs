@@ -33,7 +33,6 @@ pub(in crate::app) struct StartupPreferences {
     pub(in crate::app) restore_session: bool,
     pub(in crate::app) show_welcome: bool,
     pub(in crate::app) remember_window: bool,
-    pub(in crate::app) open_in: OpenDestination,
 }
 
 impl Default for StartupPreferences {
@@ -42,18 +41,8 @@ impl Default for StartupPreferences {
             restore_session: false,
             show_welcome: true,
             remember_window: false,
-            open_in: OpenDestination::CurrentTab,
         }
     }
-}
-
-#[derive(Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub(in crate::app) enum OpenDestination {
-    #[default]
-    CurrentTab,
-    NewTab,
-    NewWindow,
 }
 
 #[derive(Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]

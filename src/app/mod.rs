@@ -13,30 +13,26 @@ use gpui_component::notification::Notification;
 use gpui_component::scroll::ScrollableElement;
 use gpui_component::text::TextView;
 use gpui_component::{ActiveTheme, Root, WindowExt};
-use gpui_component::{
-    Icon, Selectable, Sizable,
-    button::{Button, ButtonVariants},
-};
 use std::sync::{Arc, Mutex};
 mod bookmarks;
 pub mod branding;
 mod files;
 mod menu;
 mod open_document;
+mod reader;
 mod search;
 pub(crate) mod settings;
 mod shortcuts;
 mod startup;
-mod tabs;
 mod theme;
 mod toolbar;
 mod window_state;
 use files::{FilesPathInput, FilesSidebar};
+use reader::Reader;
 use search::SearchUi;
 use settings::{HistoryPreferences, Preferences, ReadingPreferences, ZoomMode};
 pub use startup::{LaunchTarget, run};
 use std::path::PathBuf;
-use tabs::{DocumentTabs, Reader};
 use toolbar::{TIGHT_DOCUMENT_TOOLBAR_WIDTH, toolbar_icon_button};
 
 struct DocumentNotice;
@@ -46,7 +42,7 @@ actions!(
     [
         Open,
         ToggleFilesSidebar,
-        CloseTab,
+        NewWindow,
         FocusFilesPath,
         ClearRecentFiles,
         ClearReadingPositions,
@@ -89,9 +85,7 @@ actions!(
 pub struct Viewer {
     pub history: History,
     pub(crate) reader: Reader,
-    tabs: DocumentTabs,
     history_finished: bool,
-    restore_queue: Vec<PathBuf>,
     restoring_session: bool,
     show_welcome: bool,
     pub paths: AppPaths,
@@ -127,12 +121,10 @@ impl Viewer {
     ) -> Self {
         let viewer = Self {
             reader: Reader::default(),
-            tabs: DocumentTabs::default(),
             show_welcome: preferences.startup.show_welcome,
             preferences,
             history: History::load(&paths.state),
             history_finished: false,
-            restore_queue: Vec::new(),
             restoring_session: false,
             paths,
             loading: false,
@@ -244,15 +236,16 @@ impl Viewer {
         cx.notify();
     }
     pub(crate) fn home(&mut self, cx: &mut Context<Self>) {
-        #[cfg(feature = "flag")]
-        {
-            self.linked_page_preview = None;
-        }
-        self.hovered_page_link = None;
         self.cancel_session_restore();
         self.show_welcome = true;
-        self.park_reader();
-        self.reset_reader_tasks(cx);
+        if self.reader.current.is_some()
+            && let Err(error) =
+                self.history
+                    .record_document(self.window.window_id().as_u64(), None, None)
+        {
+            tracing::warn!(%error, "Session history could not be saved");
+        }
+        self.reset_reader(cx);
         self.files_sidebar.refresh_document_highlight();
         cx.notify();
     }
@@ -292,7 +285,7 @@ impl Render for Viewer {
                     this.toggle_files(window, cx)
                 }),
             )
-            .on_action(cx.listener(|this, _: &CloseTab, _, cx| this.close_current_tab(cx)))
+            .on_action(cx.listener(|this, _: &NewWindow, _, cx| this.open_new_window(cx)))
             .on_action(cx.listener(|this, _: &FocusFilesPath, window, cx| {
                 this.focus_files_path(window, cx);
             }))
@@ -401,7 +394,6 @@ impl Render for Viewer {
                     .flex()
                     .flex_col()
                     .child(self.menu_bar(cx))
-                    .children(self.document_tabs(cx))
                     .child(
                         div()
                             .flex()
@@ -495,7 +487,7 @@ impl Viewer {
     }
 
     fn viewer_body(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        if self.loading {
+        if self.loading && self.reader.current.is_none() {
             div()
                 .p_8()
                 .child("Opening document… You can open another file while this finishes.")
@@ -562,7 +554,7 @@ impl Viewer {
                     self.cancel_session_restore();
                 }
                 if matches!(scope, HistoryScope::Positions) {
-                    self.disable_tab_history(false);
+                    self.reader.position_revision = None;
                     self.load_task = None;
                     self.loading = false;
                 }
@@ -579,7 +571,8 @@ impl Viewer {
     ) {
         if preferences.private_reading && !self.preferences.history.private_reading {
             self.cancel_session_restore();
-            self.disable_tab_history(true);
+            self.reader.position_revision = None;
+            self.reader.document_private = true;
             self.load_task = None;
             self.loading = false;
         }

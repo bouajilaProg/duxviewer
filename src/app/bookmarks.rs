@@ -105,7 +105,6 @@ impl Viewer {
                                             bookmark.path.clone(),
                                             None,
                                             OpenMode::Auto,
-                                            false,
                                             Some(bookmark.clone()),
                                             cx,
                                         );

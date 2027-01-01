@@ -1,5 +1,5 @@
 use super::SettingsEditor;
-use crate::app::settings::{OpenDestination, ReadingPreferences, ZoomMode};
+use crate::app::settings::{ReadingPreferences, ZoomMode};
 use crate::core::services::history::RECENT_LIMIT;
 use gpui::{prelude::*, *};
 use gpui_component::{
@@ -20,15 +20,10 @@ impl SettingsEditor {
             .flex_col()
             .gap_3()
             .overflow_y_scroll()
-            .child(
-                div()
-                    .text_size(px(20.))
-                    .font_semibold()
-                    .child("Startup & opening"),
-            )
+            .child(div().text_size(px(20.)).font_semibold().child("Startup"))
             .child(
                 Checkbox::new("restore-session")
-                    .label("Restore previously opened documents")
+                    .label("Reopen the last document")
                     .checked(startup.restore_session)
                     .on_click(cx.listener(|editor, checked: &bool, _, cx| {
                         editor.draft.startup.restore_session = *checked;
@@ -52,27 +47,6 @@ impl SettingsEditor {
                         editor.draft.startup.remember_window = *checked;
                         cx.notify();
                     })),
-            )
-            .child(div().text_sm().child("Open documents in"))
-            .child(
-                div().flex().flex_wrap().gap_2().children(
-                    [
-                        (OpenDestination::CurrentTab, "Current tab"),
-                        (OpenDestination::NewTab, "New tab"),
-                        (OpenDestination::NewWindow, "New window"),
-                    ]
-                    .map(|(destination, label)| {
-                        Button::new(label)
-                            .small()
-                            .outline()
-                            .selected(startup.open_in == destination)
-                            .label(label)
-                            .on_click(cx.listener(move |editor, _, _, cx| {
-                                editor.draft.startup.open_in = destination;
-                                cx.notify();
-                            }))
-                    }),
-                ),
             )
             .when_some(self.error.clone(), |panel, error| {
                 panel.child(div().text_sm().text_color(cx.theme().danger).child(error))

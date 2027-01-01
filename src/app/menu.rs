@@ -1,7 +1,7 @@
 use super::{
-    ClearReadingPositions, ClearRecentFiles, ClearSessionHistory, CloseTab, CopyFilePath,
-    CopyLogPath, Find, FitPage, FitWidth, Home, Open, OpenLogs, Quit, ToggleFullscreen, Viewer,
-    ZoomIn, ZoomOut, branding,
+    ClearReadingPositions, ClearRecentFiles, ClearSessionHistory, CopyFilePath, CopyLogPath, Find,
+    FitPage, FitWidth, Home, NewWindow, Open, OpenLogs, Quit, ToggleFullscreen, Viewer, ZoomIn,
+    ZoomOut, branding,
     theme::{BUNDLED_THEMES, BundledTheme},
 };
 use gpui::{prelude::*, *};
@@ -85,7 +85,7 @@ impl Viewer {
                     .dropdown_menu(move |menu, _, _| {
                         let menu = menu.action_context(file_focus.clone())
                             .menu("Open…", Box::new(Open))
-                            .menu_with_disabled("Close tab", Box::new(CloseTab), !has_file)
+                            .menu("New Window", Box::new(NewWindow))
                             .menu("Home", Box::new(Home));
                         let menu = if has_file {
                             menu.menu("Copy file path", Box::new(CopyFilePath))

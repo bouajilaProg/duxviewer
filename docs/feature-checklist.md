@@ -21,8 +21,7 @@ Tested the existing DuxViewer 0.2.0 DEV main package on Linux/Wayland with an is
 | User can enter a file or folder path and use address bar suggestions to complete it. | Working | Completed a partial DOC path from the suggestions and submitted a full DOCX path. |
 | User can open the previous or next file in the folder using the toolbar arrows. | Working | Moved between sample.doc and sample.xls using both toolbar arrows. |
 | User can see the folder list update automatically when files are added or removed. | Working | Observed live-update.txt appear and disappear while its folder stayed open. |
-| User can switch between documents and close them using tabs. | Working | Switched between open documents and closed a document tab. |
-| User can choose whether documents open in the current tab, a new tab, or a new window. | Working | Verified current-tab replacement, new tabs, and a separate window. |
+| User can open a different document in the same window or use File → New Window to read two documents side by side. | | |
 | User can return to the welcome screen from the File menu. | Working | File → Home showed the welcome screen with recent documents. |
 | User can copy the current file path from the File menu. | Working | Verified the copied PDF path in the clipboard. |
 
@@ -75,7 +74,7 @@ Tested the existing DuxViewer 0.2.0 DEV main package on Linux/Wayland with an is
 | User can preview search results and jump to the previous or next result. | Working | Observed highlighted PDF matches and used both result arrows. |
 | User can reopen a document from the recent files list. | Working | Closed sample.pdf and reopened it from Recent. |
 | User can resume a document at the saved reading position. | Working | reading-positions.pdf resumed on page 3 after restart. |
-| User can restore open documents from the previous session at startup. | Working | Restart restored the open tabs. The file opened during private reading was absent. |
+| User can reopen the most recent eligible document from the previous session at startup. | | |
 | User can clear recent files, saved reading positions, or session history. | Working | Used the three Recent menu clear actions in the isolated profile. |
 | User can open documents without recording them in history by enabling private reading. | Working | Opened startup-session-notes.txt in private mode. It appeared in neither Recent nor the restored session. |
 | User can set DuxViewer to clear document history on exit. | Working | Enabled Clear all document history on exit and verified empty recent, position, and session lists after quitting. |

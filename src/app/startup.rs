@@ -145,9 +145,10 @@ pub(super) fn open_viewer_window(
                     std::future::ready(())
                 })
                 .detach();
+                viewer.show_welcome |= !startup;
                 match target {
                     Some(LaunchTarget::Document(path, mode)) => {
-                        viewer.load_path_as(path, None, mode, false, cx);
+                        viewer.load_path_as(path, None, mode, cx);
                     }
                     Some(LaunchTarget::Folder(path)) => {
                         viewer.browse_folder(path, None, cx);
@@ -157,8 +158,14 @@ pub(super) fn open_viewer_window(
                         && !viewer.preferences.history.private_reading
                         && !viewer.preferences.history.clear_on_exit =>
                     {
-                        viewer.restore_queue = viewer.history.session().to_vec();
-                        viewer.restore_next_document(cx);
+                        if let Some(path) = viewer
+                            .history
+                            .restorable_document()
+                            .map(std::path::Path::to_owned)
+                        {
+                            viewer.restoring_session = true;
+                            viewer.load_path_as(path, None, OpenMode::Auto, cx);
+                        }
                     }
                     None => {}
                 }
