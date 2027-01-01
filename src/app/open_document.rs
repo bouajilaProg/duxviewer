@@ -6,7 +6,7 @@ use crate::core::{
     },
     services::{
         folder,
-        history::{Bookmark, History},
+        history::{Bookmark, History, ReadingPosition},
     },
 };
 use gpui::{prelude::*, *};
@@ -15,6 +15,17 @@ use std::{
     path::PathBuf,
     sync::{Arc, Mutex},
 };
+
+fn can_restore_position(document: &mut OpenedDocument, position: &ReadingPosition) -> bool {
+    if document.format() != Format::Excel || position.sheet == document.active_sheet() {
+        return true;
+    }
+    if let Err(error) = document.switch_sheet(position.sheet) {
+        tracing::warn!(%error, "Cannot restore the saved worksheet");
+        return false;
+    }
+    true
+}
 
 impl Viewer {
     pub fn open_dialog(&mut self, window: &Window, cx: &mut Context<Self>) {
@@ -131,11 +142,9 @@ impl Viewer {
             let history = (!private).then(|| History::load(&state));
             let saved = bookmark
                 .map(|bookmark| bookmark.position)
-                .or_else(|| history.as_ref().filter(|_| remember_position).and_then(|history| history.position(&path).cloned()));
+                .or_else(|| history.as_ref().filter(|_| remember_position).and_then(|history| history.position(&path).cloned()))
+                .filter(|saved| can_restore_position(&mut document, saved));
             let revision = history.as_ref().map(History::position_revision);
-            if let Some(saved) = &saved && document.format() == Format::Excel {
-                document.switch_sheet(saved.sheet.min(document.sheets().len().saturating_sub(1)))?;
-            }
             let files = path.parent().and_then(|directory| {
                 match folder::scan(directory, Some(&path)) {
                     Ok(contents) => Some(contents),
@@ -244,5 +253,30 @@ impl Viewer {
             });
         }));
         cx.notify();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{OpenedDocument, ReadingPosition, can_restore_position};
+    use std::path::Path;
+
+    #[test]
+    fn excel_position_is_restored_only_if_the_saved_sheet_loads() {
+        let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/sample.xlsx");
+        let mut document = OpenedDocument::open(&fixture, None).unwrap();
+        let mut position = ReadingPosition {
+            sheet: document.sheets().len(),
+            row: 1,
+            ..ReadingPosition::default()
+        };
+
+        assert!(!can_restore_position(&mut document, &position));
+        assert_eq!(document.active_sheet(), 0);
+        assert_eq!(document.rows(1..2, 1..2).unwrap(), [["42"]]);
+
+        position.sheet = 1;
+        assert!(can_restore_position(&mut document, &position));
+        assert_eq!(document.active_sheet(), 1);
     }
 }
