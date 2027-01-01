@@ -31,14 +31,14 @@ fn decode(bytes: &[u8], truncated: bool, lossy: bool) -> Result<String> {
         .map(|b| (b, false))
         .or_else(|| bytes.strip_prefix(b"\xfe\xff").map(|b| (b, true)))
     {
-        let mut units: Vec<_> = bytes
-            .chunks_exact(2)
-            .map(|b| {
-                let pair = [b[0], b[1]];
+        let (units_bytes, remainder) = bytes.as_chunks::<2>();
+        let mut units: Vec<_> = units_bytes
+            .iter()
+            .map(|pair| {
                 if big_endian {
-                    u16::from_be_bytes(pair)
+                    u16::from_be_bytes(*pair)
                 } else {
-                    u16::from_le_bytes(pair)
+                    u16::from_le_bytes(*pair)
                 }
             })
             .collect();
@@ -47,7 +47,7 @@ fn decode(bytes: &[u8], truncated: bool, lossy: bool) -> Result<String> {
         }
         if lossy {
             let mut text = String::from_utf16_lossy(&units);
-            if !truncated && bytes.len() % 2 != 0 {
+            if !truncated && !remainder.is_empty() {
                 text.push(char::REPLACEMENT_CHARACTER);
             }
             return Ok(text);

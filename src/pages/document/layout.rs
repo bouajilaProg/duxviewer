@@ -32,7 +32,7 @@ impl Margins {
         let mut right = 0;
         let mut bottom = 0;
         for (y, row) in pixels.rgba.chunks_exact(width * 4).enumerate() {
-            for (x, pixel) in row.chunks_exact(4).enumerate() {
+            for (x, pixel) in row.as_chunks::<4>().0.iter().enumerate() {
                 // Ignore nearly white pixels and fully transparent pixels.
                 if pixel[3] > 0 && pixel[..3].iter().any(|channel| *channel < 250) {
                     left = left.min(x);

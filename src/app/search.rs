@@ -59,33 +59,6 @@ fn match_preview(text: &str, query: &str) -> String {
     )
 }
 
-#[cfg(test)]
-mod tests {
-    use super::{match_preview, match_ranges};
-    #[test]
-    fn highlights_preserve_unicode_byte_boundaries() {
-        let text = "İ duck DUCK 🦆";
-        let ranges = match_ranges(text, "duck");
-        assert_eq!(
-            ranges.iter().map(|r| &text[r.clone()]).collect::<Vec<_>>(),
-            vec!["duck", "DUCK"]
-        );
-        assert_eq!(&text[match_ranges(text, "i")[0].clone()], "İ");
-        assert!(match_ranges(text, "").is_empty());
-    }
-    #[test]
-    fn preview_includes_matches_beyond_the_start_of_a_page() {
-        let text = format!(
-            "{} needle {}",
-            "context ".repeat(100),
-            "suffix ".repeat(100)
-        );
-        let preview = match_preview(&text, "NEEDLE");
-        assert!(preview.contains("needle"));
-        assert!(preview.chars().count() < 160);
-    }
-}
-
 #[derive(Clone)]
 pub struct SearchHit {
     pub page: Option<usize>,
@@ -446,5 +419,34 @@ impl Viewer {
             self.select_cell(cell, false);
         }
         cx.notify();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{match_preview, match_ranges};
+
+    #[test]
+    fn highlights_preserve_unicode_byte_boundaries() {
+        let text = "İ duck DUCK 🦆";
+        let ranges = match_ranges(text, "duck");
+        assert_eq!(
+            ranges.iter().map(|r| &text[r.clone()]).collect::<Vec<_>>(),
+            vec!["duck", "DUCK"]
+        );
+        assert_eq!(&text[match_ranges(text, "i")[0].clone()], "İ");
+        assert!(match_ranges(text, "").is_empty());
+    }
+
+    #[test]
+    fn preview_includes_matches_beyond_the_start_of_a_page() {
+        let text = format!(
+            "{} needle {}",
+            "context ".repeat(100),
+            "suffix ".repeat(100)
+        );
+        let preview = match_preview(&text, "NEEDLE");
+        assert!(preview.contains("needle"));
+        assert!(preview.chars().count() < 160);
     }
 }
