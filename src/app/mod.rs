@@ -98,7 +98,6 @@ pub struct Viewer {
     window: AnyWindowHandle,
     pub loading: bool,
     pub generation: u64,
-    pub(crate) markdown_zoom: f32,
     load_task: Option<Task<()>>,
     folder_watch: Option<Task<()>>,
     files_sidebar: FilesSidebar,
@@ -138,7 +137,6 @@ impl Viewer {
             paths,
             loading: false,
             generation: 0,
-            markdown_zoom: 1.0,
             load_task: None,
             folder_watch: None,
             files_sidebar: FilesSidebar::default(),
@@ -225,18 +223,8 @@ impl Viewer {
         self.set_zoom(self.effective_document_zoom() * factor, cx);
     }
     fn set_zoom(&mut self, zoom: f32, cx: &mut Context<Self>) {
-        let zoom = zoom.clamp(0.25, 3.0);
-        if self
-            .reader
-            .text_reader
-            .as_ref()
-            .is_some_and(|reader| reader.is_markdown())
-        {
-            self.markdown_zoom = zoom;
-        } else {
-            self.reader.fit = ZoomMode::Custom;
-            self.reader.zoom = zoom;
-        }
+        self.reader.fit = ZoomMode::Custom;
+        self.reader.zoom = zoom.clamp(0.25, 3.0);
         cx.notify();
     }
     fn set_fit(&mut self, fit: ZoomMode, cx: &mut Context<Self>) {

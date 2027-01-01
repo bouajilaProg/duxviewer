@@ -65,7 +65,7 @@ impl Viewer {
                 .p_6()
                 .child(
                     TextView::prepared_markdown(key, markdown, window, cx)
-                        .font_scale(self.markdown_zoom)
+                        .font_scale(self.reader.zoom)
                         .selectable(true)
                         .scrollable(true),
                 )

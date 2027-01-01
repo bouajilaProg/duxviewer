@@ -230,11 +230,12 @@ impl Viewer {
                         this.reader.pages = document.pages().to_vec();
                         this.reader.sheets = document.sheets().to_vec();
                         this.reader.format = Some(document.format());
-                        this.markdown_zoom = 1.0;
                         this.reader.text_reader = text_reader;
                         this.reader.active_sheet = document.active_sheet();
-                        (this.reader.fit, this.reader.zoom) = match (bookmark_scroll, saved.as_ref()) {
-                            (Some(_), Some(saved)) => (ZoomMode::from_history(saved.fit), saved.zoom.clamp(0.25, 3.)),
+                        let is_markdown = this.reader.text_reader.as_ref().is_some_and(|reader| reader.is_markdown());
+                        (this.reader.fit, this.reader.zoom) = match (is_markdown, bookmark_scroll, saved.as_ref()) {
+                            (true, _, _) => (ZoomMode::Custom, 1.0),
+                            (_, Some(_), Some(saved)) => (ZoomMode::from_history(saved.fit), saved.zoom.clamp(0.25, 3.)),
                             _ => reading.opening_zoom(saved.as_ref()),
                         };
                         if let Some(saved) = saved {

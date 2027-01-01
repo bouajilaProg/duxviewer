@@ -162,14 +162,6 @@ impl Viewer {
     }
 
     pub(crate) fn effective_document_zoom(&self) -> f32 {
-        if self
-            .reader
-            .text_reader
-            .as_ref()
-            .is_some_and(|reader| reader.is_markdown())
-        {
-            return self.markdown_zoom;
-        }
         if self.reader.fit == ZoomMode::Custom {
             return self.reader.zoom;
         }
