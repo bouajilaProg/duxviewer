@@ -362,7 +362,7 @@ mod tests {
             .unwrap();
 
         let mut loaded = History::load(temp.path());
-        assert_eq!(loaded.recent(), [path.clone()]);
+        assert_eq!(loaded.recent(), std::slice::from_ref(&path));
         assert_eq!(loaded.session(), [path.clone(), other.clone()]);
         loaded.clear(HistoryScope::Recent).unwrap();
         assert_eq!(loaded.session(), [path.clone(), other]);

@@ -10,7 +10,7 @@ use crate::core::backends::{
 use anyhow::{Result, bail};
 use std::{ops::Range, path::Path};
 
-pub enum Engine {
+enum Engine {
     PlainText(PlainText),
     Text(TextDocument),
     Pdf(PdfDocument),
@@ -24,8 +24,8 @@ pub enum Engine {
 }
 
 pub struct OpenedDocument {
-    pub engine: Engine,
-    pub format: Format,
+    engine: Engine,
+    format: Format,
 }
 #[derive(Clone, Copy, Default)]
 pub enum OpenMode {
@@ -115,18 +115,22 @@ impl OpenedDocument {
             _ => None,
         }
     }
-    pub fn pages(&self) -> Vec<PageSize> {
+    pub fn format(&self) -> Format {
+        self.format
+    }
+
+    pub fn pages(&self) -> &[PageSize] {
         match &self.engine {
-            Engine::Pdf(d) => d.pages.clone(),
-            Engine::Word(d) => d.pages.clone(),
-            _ => Vec::new(),
+            Engine::Pdf(d) => &d.pages,
+            Engine::Word(d) => &d.pages,
+            _ => &[],
         }
     }
-    pub fn sheets(&self) -> Vec<Sheet> {
+    pub fn sheets(&self) -> &[Sheet] {
         match &self.engine {
-            Engine::Csv(d) => vec![d.sheet.clone()],
-            Engine::Excel { workbook, .. } => workbook.sheets.clone(),
-            _ => Vec::new(),
+            Engine::Csv(d) => std::slice::from_ref(&d.sheet),
+            Engine::Excel { workbook, .. } => &workbook.sheets,
+            _ => &[],
         }
     }
     pub fn active_sheet(&self) -> usize {

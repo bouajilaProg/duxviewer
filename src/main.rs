@@ -46,7 +46,7 @@ fn run() -> anyhow::Result<()> {
             let path = std::path::Path::new(&arguments[1]);
             let document = core::document::opened::OpenedDocument::open(path, None)?;
             if let (core::document::Format::Text(format), Some(text)) =
-                (document.format, document.text_document())
+                (document.format(), document.text_document())
             {
                 println!(
                     "{}",
@@ -69,7 +69,7 @@ fn run() -> anyhow::Result<()> {
             println!(
                 "{}",
                 serde_json::to_string_pretty(
-                    &serde_json::json!({ "format": format!("{:?}", document.format), "pages": pages.len(), "sheets": sheets.iter().map(|s| serde_json::json!({"name": s.name, "rows": s.rows, "columns": s.columns})).collect::<Vec<_>>(), "first_page_pixels": rendered, "elapsed_ms": started.elapsed().as_millis() })
+                    &serde_json::json!({ "format": format!("{:?}", document.format()), "pages": pages.len(), "sheets": sheets.iter().map(|s| serde_json::json!({"name": s.name, "rows": s.rows, "columns": s.columns})).collect::<Vec<_>>(), "first_page_pixels": rendered, "elapsed_ms": started.elapsed().as_millis() })
                 )?
             );
         }
