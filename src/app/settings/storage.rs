@@ -232,7 +232,7 @@ mod tests {
 
         let document = path.join("sample.pdf");
         let mut history = History::load(path);
-        history.touch(&document, None).unwrap();
+        history.record_tab(1, Some(&document), None, None).unwrap();
         history
             .set_position(
                 &document,

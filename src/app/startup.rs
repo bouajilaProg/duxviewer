@@ -208,9 +208,18 @@ pub fn run(target: Option<LaunchTarget>) {
             cx.set_global(preferences);
             let appearance = BundledTheme::load(&paths.config).config();
             BundledTheme::apply(&appearance, None, cx);
-            cx.on_window_closed(|cx| {
-                if cx.windows().is_empty() {
+            let state = paths.state.clone();
+            cx.on_window_closed(move |cx| {
+                let open_windows: Vec<_> = cx
+                    .windows()
+                    .into_iter()
+                    .map(|window| window.window_id().as_u64())
+                    .collect();
+                if open_windows.is_empty() {
                     cx.quit();
+                } else if let Err(error) = History::load(&state).retain_session_windows(&open_windows)
+                {
+                    tracing::warn!(%error, "Closed window could not be removed from session history");
                 }
             })
             .detach();

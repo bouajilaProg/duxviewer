@@ -147,7 +147,7 @@ impl Viewer {
         path: &std::path::Path,
         replace_tab: bool,
         cx: &mut Context<Self>,
-    ) {
+    ) -> Option<PathBuf> {
         let current = self
             .reader
             .current
@@ -155,8 +155,10 @@ impl Viewer {
             .and_then(|path| self.tabs.entries.iter().position(|tab| &tab.path == path));
         let existing = self.tabs.entries.iter().position(|tab| tab.path == path);
 
+        let mut replaced = None;
         let index = match (replace_tab, current, existing) {
             (_, _, Some(index)) => {
+                replaced = Some(path.to_owned());
                 if current == Some(index) {
                     self.reader = Reader::default();
                 } else {
@@ -165,6 +167,7 @@ impl Viewer {
                 index
             }
             (true, Some(index), None) => {
+                replaced = self.reader.current.clone();
                 self.save_position();
                 self.reader = Reader::default();
                 index
@@ -185,6 +188,7 @@ impl Viewer {
         }
         self.reset_reader_tasks(cx);
         self.reader.id = self.generation;
+        replaced
     }
 
     pub(super) fn close_current_tab(&mut self, cx: &mut Context<Self>) {
@@ -204,6 +208,12 @@ impl Viewer {
             self.save_position();
         }
         self.tabs.entries.remove(index);
+        if let Err(error) =
+            self.history
+                .record_tab(self.window.window_id().as_u64(), None, Some(path), None)
+        {
+            tracing::warn!(%error, "Session history could not be saved");
+        }
         if active {
             self.reader = Reader::default();
             let next = index.min(self.tabs.entries.len().saturating_sub(1));

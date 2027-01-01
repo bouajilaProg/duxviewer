@@ -201,7 +201,7 @@ impl Viewer {
                             this.restore_next_document(cx);
                             return;
                         }
-                        this.start_reader(&path, replace_tab, cx);
+                        let replaced = this.start_reader(&path, replace_tab, cx);
                         if let Some(scroll) = bookmark_scroll {
                             this.reader.document_scroll.restore_bookmark(scroll);
                         }
@@ -250,14 +250,18 @@ impl Viewer {
                         this.reader.page_list.reset(0);
                         this.reader.document_private = private;
                         this.reader.position_revision = revision;
-                        if !private {
-                            let preferences = &this.preferences.history;
-                            let limit = preferences
-                                .recent_enabled
-                                .then_some(preferences.recent_limit);
-                            if let Err(error) = this.history.touch(&path, limit) {
-                                tracing::warn!(%error, "History could not be saved");
-                            }
+                        let preferences = &this.preferences.history;
+                        let limit = preferences.recent_enabled.then_some(preferences.recent_limit);
+                        let opened = (!private).then_some(path.as_path());
+                        if (opened.is_some() || replaced.is_some())
+                            && let Err(error) = this.history.record_tab(
+                                this.window.window_id().as_u64(),
+                                opened,
+                                replaced.as_deref(),
+                                limit,
+                            )
+                        {
+                            tracing::warn!(%error, "History could not be saved");
                         }
                         this.reader.current = Some(path);
                         this.reader.document = Some(Arc::new(Mutex::new(document)));

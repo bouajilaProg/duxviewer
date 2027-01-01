@@ -62,6 +62,7 @@ struct HistoryData {
     positions: Vec<(PathBuf, ReadingPosition)>,
     bookmarks: Vec<Bookmark>,
     session: Vec<PathBuf>,
+    session_tabs: Vec<(PathBuf, Vec<u64>)>,
     session_owner: String,
     position_revision: u64,
 }
@@ -180,16 +181,56 @@ impl History {
         })
     }
 
-    pub fn touch(&mut self, path: &Path, recent_limit: Option<usize>) -> Result<()> {
+    pub fn record_tab(
+        &mut self,
+        window: u64,
+        opened: Option<&Path>,
+        replaced: Option<&Path>,
+        recent_limit: Option<usize>,
+    ) -> Result<()> {
         self.update(|data, session_owner| {
-            if let Some(limit) = recent_limit {
-                move_to_front(&mut data.recent, path, limit);
-            }
             if data.session_owner != session_owner {
-                data.session.clear();
+                if opened.is_none() {
+                    return false;
+                }
+                data.session_tabs.clear();
                 session_owner.clone_into(&mut data.session_owner);
             }
-            move_to_front(&mut data.session, path, RECENT_LIMIT);
+            if let Some(path) = replaced
+                && let Some((_, windows)) =
+                    data.session_tabs.iter_mut().find(|(tab, _)| tab == path)
+            {
+                windows.retain(|&id| id != window);
+            }
+            if let Some(path) = opened {
+                if let Some(limit) = recent_limit {
+                    move_to_front(&mut data.recent, path, limit);
+                }
+                let mut windows = data
+                    .session_tabs
+                    .iter()
+                    .position(|(tab, _)| tab == path)
+                    .map(|index| data.session_tabs.remove(index).1)
+                    .unwrap_or_default();
+                if !windows.contains(&window) {
+                    windows.push(window);
+                }
+                data.session_tabs.insert(0, (path.into(), windows));
+            }
+            data.sync_session();
+            true
+        })
+    }
+
+    pub fn retain_session_windows(&mut self, open_windows: &[u64]) -> Result<()> {
+        self.update(|data, session_owner| {
+            if data.session_owner != session_owner {
+                return false;
+            }
+            for (_, windows) in &mut data.session_tabs {
+                windows.retain(|id| open_windows.contains(id));
+            }
+            data.sync_session();
             true
         })
     }
@@ -235,7 +276,10 @@ impl History {
                     data.positions.clear();
                     data.position_revision = data.position_revision.wrapping_add(1);
                 }
-                HistoryScope::Session => data.session.clear(),
+                HistoryScope::Session => {
+                    data.session.clear();
+                    data.session_tabs.clear();
+                }
             }
             true
         })
@@ -273,6 +317,18 @@ impl History {
     }
 }
 
+impl HistoryData {
+    fn sync_session(&mut self) {
+        self.session_tabs.retain(|(_, windows)| !windows.is_empty());
+        self.session = self
+            .session_tabs
+            .iter()
+            .take(RECENT_LIMIT)
+            .map(|(path, _)| path.clone())
+            .collect();
+    }
+}
+
 fn move_to_front(entries: &mut Vec<PathBuf>, path: &Path, limit: usize) {
     entries.retain(|entry| entry != path);
     entries.insert(0, path.into());
@@ -291,12 +347,40 @@ mod tests {
         let mut first = History::load(temp.path());
         let mut second = History::load(temp.path());
 
-        first.touch(first_path, None).unwrap();
-        second.touch(second_path, None).unwrap();
+        first.record_tab(1, Some(first_path), None, None).unwrap();
+        second.record_tab(2, Some(second_path), None, None).unwrap();
 
         let history = History::load(temp.path());
         assert_eq!(history.session(), [second_path, first_path]);
         assert!(history.recent().is_empty());
+    }
+
+    #[test]
+    fn session_forgets_closed_and_replaced_tabs_without_changing_recents() {
+        let temp = tempfile::tempdir().unwrap();
+        let mut history = History::load(temp.path());
+        let first = Path::new("first.pdf");
+        let shared = Path::new("shared.pdf");
+        let replacement = Path::new("replacement.pdf");
+
+        history.record_tab(1, Some(first), None, Some(5)).unwrap();
+        history.record_tab(1, Some(shared), None, Some(5)).unwrap();
+        history.record_tab(2, Some(shared), None, Some(5)).unwrap();
+        history
+            .record_tab(1, Some(replacement), Some(first), Some(5))
+            .unwrap();
+        history.record_tab(1, None, Some(shared), None).unwrap();
+
+        let saved = History::load(temp.path());
+        assert_eq!(saved.session(), [replacement, shared]);
+        assert_eq!(saved.recent(), [replacement, shared, first]);
+
+        history.retain_session_windows(&[1]).unwrap();
+        assert_eq!(History::load(temp.path()).session(), [replacement]);
+        history
+            .record_tab(1, None, Some(replacement), None)
+            .unwrap();
+        assert!(History::load(temp.path()).session().is_empty());
     }
 
     #[test]
@@ -347,9 +431,9 @@ mod tests {
         let path = temp.path().join("source.csv");
         let other = temp.path().join("other.csv");
         let mut history = History::load(temp.path());
-        history.touch(&path, Some(1)).unwrap();
-        history.touch(&other, None).unwrap();
-        history.touch(&path, Some(1)).unwrap();
+        history.record_tab(1, Some(&path), None, Some(1)).unwrap();
+        history.record_tab(1, Some(&other), None, None).unwrap();
+        history.record_tab(1, Some(&path), None, Some(1)).unwrap();
         history
             .set_position(
                 &path,
@@ -380,7 +464,7 @@ mod tests {
         let mut first = History::load(temp.path());
         let path = Path::new("source.pdf");
         let revision = first.position_revision();
-        first.touch(path, Some(2)).unwrap();
+        first.record_tab(1, Some(path), None, Some(2)).unwrap();
         let mut second = History::load(temp.path());
         second.clear_all().unwrap();
         first
